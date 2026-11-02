@@ -77,6 +77,10 @@ Set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_HOST` and every q
 
 Optional: `automation/n8n/document_intake.json` is an n8n workflow that ingests a file by URL. Run end to end once in n8n 2.42.5 (ingest returned `ready`); see `automation/n8n/README.md` for what was and wasn't covered.
 
+## Cloud deployment
+
+The stack ships with infrastructure as code for AWS in [infra/terraform](infra/terraform): one EC2 instance running `docker-compose.prod.yml`, a private encrypted and versioned S3 bucket for uploads (the app's `S3Storage` backend), a least-privilege IAM role instead of access keys, a security group limited to your IP, an Elastic IP, and a budget alert. A free-tier Render/Vercel path is in [docs/DEPLOY_FREE_TIER.md](docs/DEPLOY_FREE_TIER.md). Neither is currently deployed, and no live apply is recorded in this repo's checks, so treat the Terraform as unverified infrastructure code.
+
 ## Limitations
 
 - Guard recall tops out at 76.5%: about 1 in 4 unanswerable questions still reaches the LLM. A threshold sweep found no better setting.
