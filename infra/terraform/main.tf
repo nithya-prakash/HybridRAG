@@ -9,61 +9,6 @@ data "aws_ssm_parameter" "al2023" {
   name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
 }
 
-locals {
-  bucket_name = "${var.name}-uploads-${data.aws_caller_identity.current.account_id}"
-}
-
-# ---------------------------------------------------------------- S3 uploads
-
-resource "aws_s3_bucket" "uploads" {
-  bucket = local.bucket_name
-}
-
-resource "aws_s3_bucket_public_access_block" "uploads" {
-  bucket                  = aws_s3_bucket.uploads.id
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
-}
-
-resource "aws_s3_bucket_server_side_encryption_configuration" "uploads" {
-  bucket = aws_s3_bucket.uploads.id
-
-  rule {
-    apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256"
-    }
-  }
-}
-
-resource "aws_s3_bucket_versioning" "uploads" {
-  bucket = aws_s3_bucket.uploads.id
-
-  versioning_configuration {
-    status = "Enabled"
-  }
-}
-
-resource "aws_s3_bucket_lifecycle_configuration" "uploads" {
-  bucket = aws_s3_bucket.uploads.id
-
-  rule {
-    id     = "expire-noncurrent-versions"
-    status = "Enabled"
-
-    filter {}
-
-    noncurrent_version_expiration {
-      noncurrent_days = 30
-    }
-
-    abort_incomplete_multipart_upload {
-      days_after_initiation = 7
-    }
-  }
-}
-
 # ------------------------------------------------------------------ IAM role
 
 data "aws_iam_policy_document" "assume_ec2" {
@@ -90,18 +35,6 @@ resource "aws_iam_role_policy_attachment" "ssm_core" {
 
 data "aws_iam_policy_document" "app" {
   statement {
-    sid       = "UploadsObjects"
-    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-    resources = ["${aws_s3_bucket.uploads.arn}/*"]
-  }
-
-  statement {
-    sid       = "UploadsBucket"
-    actions   = ["s3:ListBucket"]
-    resources = [aws_s3_bucket.uploads.arn]
-  }
-
-  statement {
     sid     = "ReadEnvParameter"
     actions = ["ssm:GetParameter"]
     resources = [
@@ -125,16 +58,8 @@ resource "aws_iam_instance_profile" "app" {
 
 resource "aws_security_group" "app" {
   name        = "${var.name}-app"
-  description = "HybridRAG frontend and API. No SSH; use SSM Session Manager."
+  description = "HybridRAG API. No SSH; use SSM Session Manager."
   vpc_id      = data.aws_vpc.default.id
-
-  ingress {
-    description = "Frontend"
-    from_port   = 3000
-    to_port     = 3000
-    protocol    = "tcp"
-    cidr_blocks = var.allowed_cidrs
-  }
 
   ingress {
     description = "API"
@@ -178,7 +103,6 @@ resource "aws_instance" "app" {
     repo_url           = var.repo_url
     repo_ref           = var.repo_ref
     env_parameter_name = var.env_parameter_name
-    s3_bucket          = aws_s3_bucket.uploads.bucket
   })
   user_data_replace_on_change = true
 
