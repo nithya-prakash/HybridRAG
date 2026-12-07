@@ -1,0 +1,39 @@
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    database_url: str = "postgresql+asyncpg://rag:rag@localhost:5432/rag"
+    # A server URL, or ":memory:" for an in-process Qdrant (tests and evaluation).
+    qdrant_url: str = "http://localhost:6333"
+    qdrant_collection: str = "chunks"
+
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    embedding_dim: int = 384
+    rerank_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+
+    # Any OpenAI-compatible chat API. The default is a local Ollama server;
+    # for Groq use https://api.groq.com/openai/v1 and a Groq key.
+    llm_base_url: str = "http://localhost:11434/v1"
+    llm_api_key: str = "ollama"
+    llm_model: str = "llama3.2:3b"
+    max_answer_tokens: int = 800
+
+    chunk_max_tokens: int = 500
+    chunk_overlap_tokens: int = 75
+    max_upload_mb: int = 20
+
+    candidates_per_search: int = 20  # from dense and from keyword search, before fusion
+    rrf_k: int = 60
+    answer_top_k: int = 5
+    # Decline without calling the LLM when the best reranked passage scores below this.
+    # Chosen with a threshold sweep on the labeled set (eval/RESULTS.md).
+    min_rerank_score: float = -0.6
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

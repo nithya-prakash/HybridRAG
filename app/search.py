@@ -1,0 +1,144 @@
+"""Hybrid search: dense (Qdrant) and keyword (Postgres full-text) results are merged
+with Reciprocal Rank Fusion, then a cross-encoder reranks the merged list."""
+
+import asyncio
+import uuid
+from dataclasses import dataclass
+from functools import lru_cache
+
+from qdrant_client import AsyncQdrantClient, models
+from sqlalchemy import Text, cast, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import get_settings
+from app.db import Chunk, Document
+
+
+@dataclass
+class SearchHit:
+    chunk_id: uuid.UUID
+    document_id: uuid.UUID
+    filename: str
+    content: str
+    page_number: int | None
+    section_path: list[str]
+    score: float  # cross-encoder score; higher is more relevant
+
+
+@lru_cache
+def _embedder():
+    from sentence_transformers import SentenceTransformer
+
+    return SentenceTransformer(get_settings().embedding_model)
+
+
+@lru_cache
+def _cross_encoder():
+    from sentence_transformers import CrossEncoder
+
+    return CrossEncoder(get_settings().rerank_model)
+
+
+def embed_texts(texts: list[str]) -> list[list[float]]:
+    vectors = _embedder().encode(texts, batch_size=100, normalize_embeddings=True)
+    return [v.tolist() for v in vectors]
+
+
+def rerank_scores(query: str, passages: list[str]) -> list[float]:
+    return [float(s) for s in _cross_encoder().predict([(query, p) for p in passages])]
+
+
+@lru_cache
+def qdrant() -> AsyncQdrantClient:
+    return AsyncQdrantClient(location=get_settings().qdrant_url)
+
+
+async def index_chunks(chunks: list[Chunk]) -> None:
+    settings = get_settings()
+    client = qdrant()
+    if not await client.collection_exists(settings.qdrant_collection):
+        await client.create_collection(
+            settings.qdrant_collection,
+            vectors_config=models.VectorParams(
+                size=settings.embedding_dim, distance=models.Distance.COSINE
+            ),
+        )
+    vectors = await asyncio.to_thread(embed_texts, [c.content for c in chunks])
+    points = [
+        models.PointStruct(id=str(c.id), vector=v, payload={"document_id": str(c.document_id)})
+        for c, v in zip(chunks, vectors, strict=True)
+    ]
+    await client.upsert(settings.qdrant_collection, points=points)
+
+
+async def delete_from_index(document_id: uuid.UUID) -> None:
+    collection = get_settings().qdrant_collection
+    if await qdrant().collection_exists(collection):
+        match = models.FieldCondition(
+            key="document_id", match=models.MatchValue(value=str(document_id))
+        )
+        await qdrant().delete(collection, points_selector=models.Filter(must=[match]))
+
+
+async def dense_search(query_vector: list[float], top_k: int) -> list[uuid.UUID]:
+    collection = get_settings().qdrant_collection
+    if not await qdrant().collection_exists(collection):
+        return []
+    response = await qdrant().query_points(collection, query=query_vector, limit=top_k)
+    return [uuid.UUID(str(point.id)) for point in response.points]
+
+
+async def keyword_search(db: AsyncSession, query: str, top_k: int) -> list[uuid.UUID]:
+    """Postgres full-text search ranked with ts_rank_cd. plainto_tsquery ANDs every
+    word, so one word missing from the corpus would return nothing; joining the same
+    stemmed terms with OR gives partial matches a score instead."""
+    and_query = func.plainto_tsquery("english", query)
+    or_query = func.to_tsquery("english", func.replace(cast(and_query, Text), " & ", " | "))
+    rank = func.ts_rank_cd(Chunk.search_vector, or_query)
+    stmt = (
+        select(Chunk.id)
+        .where(Chunk.search_vector.op("@@")(or_query))
+        .order_by(rank.desc(), Chunk.id)  # id breaks ties so repeated runs agree
+        .limit(top_k)
+    )
+    return list((await db.execute(stmt)).scalars())
+
+
+def reciprocal_rank_fusion(ranked_lists: list[list], k: int) -> list:
+    """Each list adds 1 / (k + rank) to an item's score. Ranks, not raw scores, are
+    combined because cosine similarity and ts_rank_cd are on different scales."""
+    scores: dict = {}
+    for ranked in ranked_lists:
+        for rank, item in enumerate(ranked, start=1):
+            scores[item] = scores.get(item, 0.0) + 1.0 / (k + rank)
+    return sorted(scores, key=scores.get, reverse=True)
+
+
+async def rerank(db: AsyncSession, query: str, chunk_ids: list[uuid.UUID]) -> list[SearchHit]:
+    if not chunk_ids:
+        return []
+    rows = await db.execute(
+        select(Chunk, Document.filename)
+        .join(Document, Document.id == Chunk.document_id)
+        .where(Chunk.id.in_(chunk_ids))
+    )
+    by_id = {chunk.id: (chunk, filename) for chunk, filename in rows}
+    found = [by_id[i] for i in chunk_ids if i in by_id]  # skips ids deleted meanwhile
+    if not found:
+        return []
+    scores = await asyncio.to_thread(rerank_scores, query, [c.content for c, _ in found])
+    hits = [
+        SearchHit(c.id, c.document_id, name, c.content, c.page_number, c.section_path, score)
+        for (c, name), score in zip(found, scores, strict=True)
+    ]
+    return sorted(hits, key=lambda h: h.score, reverse=True)
+
+
+async def hybrid_search(db: AsyncSession, query: str, top_k: int | None = None) -> list[SearchHit]:
+    settings = get_settings()
+    query_vector = (await asyncio.to_thread(embed_texts, [query]))[0]
+    dense = await dense_search(query_vector, settings.candidates_per_search)
+    keyword = await keyword_search(db, query, settings.candidates_per_search)
+    fused = reciprocal_rank_fusion([dense, keyword], k=settings.rrf_k)
+    hits = await rerank(db, query, fused)
+    return hits[: top_k or settings.answer_top_k]

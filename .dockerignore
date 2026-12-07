@@ -1,8 +1,10 @@
-**/node_modules
-**/.next
 .git
-**/__pycache__
-**/*.pyc
-**/.venv
-**/venv
+.venv
+.env
+backend
+frontend
+eval
+tests
+infra
+automation
 Decision-Support-System-for-Knowledge-Retrieval-RAG-Based-
