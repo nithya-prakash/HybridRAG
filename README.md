@@ -1,123 +1,103 @@
 # HybridRAG
 
-Multi-user document Q&A: hybrid dense + BM25 retrieval, cross-encoder reranking, cited streamed answers, and an honest "I don't know" when the documents don't contain the answer.
+Question answering over your own documents. Hybrid search (dense vectors plus Postgres full-text) finds candidate passages, a cross-encoder reranks them, and the answer cites the passages it used. When even the best passage scores low, the app declines instead of asking the LLM.
 
 [![CI](https://github.com/nithya-prakash/HybridRAG/actions/workflows/ci.yml/badge.svg)](https://github.com/nithya-prakash/HybridRAG/actions/workflows/ci.yml) ![Python 3.12](https://img.shields.io/badge/python-3.12-blue) ![License MIT](https://img.shields.io/badge/license-MIT-green)
 
-![Register, upload a document, ask a question](docs/screenshots/demo.gif)
-
-*Register → upload → chat, against a local instance. This recording used Groq for the answer; local Ollama works without a key.*
-
 ## Results
 
-Measured on my own labeled set: 116 questions over 8 documents (99 answerable, 17 not). Retrieval and guard numbers are from 2026-09 runs of the commands below; generation and RAGAS were re-run 2026-10-08.
+Retrieval and guard numbers were re-run twice on 2026-12-07 on this version with `python -m eval.run_eval`. Keyword and RRF results vary slightly between runs because random chunk ids break ties; the other rows were identical both times.
 
 | What | Result |
 |---|---|
-| Retrieval, dense + BM25 + RRF + reranker | Recall@1 **0.929**, Recall@5 **1.000**, MRR **0.980** |
-| Dense only (baseline) | Recall@1 0.924, Recall@5 0.995, MRR 0.976 |
-| BM25 only (baseline) | Recall@1 0.798, Recall@5 0.975, MRR 0.900 |
-| **Harder set**: 30 questions over 30 Wikipedia articles in confusable groups (similar languages, rivers, scientists...), Recall@1 | dense 0.483, BM25 0.550, hybrid RRF 0.650, **+ reranker 0.817** (Recall@5 1.00 for all but BM25 at 0.90) |
-| Hallucination guard (decline before generating) | accuracy 93.1%, precision 76.5%, recall 76.5% |
-| Generation, Groq `gpt-oss-120b`, 20-question sample (17 scored, 3 hit rate limits) | faithfulness 1.00, correctness 0.98 on answered; abstained correctly 14/20 (the 3 errored count as misses) |
-| Generation, local `qwen2.5:3b`, same 20 questions | faithfulness 0.43, correctness 0.50; abstained correctly 16/20 |
-| RAGAS cross-check (Groq judge, paced), first 20-question sample | faithfulness 0.98, context precision 1.00 on all 11 answered samples |
-| Tests | 250 backend + 34 eval, ruff clean |
+| Own set: 116 questions over 8 documents (99 answerable, 17 not) | Recall@1 / MRR: dense 0.924 / 0.976, keyword 0.79–0.82 / 0.89–0.91, hybrid RRF 0.89–0.90 / 0.96–0.97, **hybrid + rerank 0.929 / 0.980** (Recall@5 1.00) |
+| Harder set: 30 questions over 30 Wikipedia articles in confusable groups (rivers, physicists, programming languages...) | Recall@1: dense 0.483, keyword 0.550, hybrid RRF 0.650, **+ rerank 0.817** (Recall@5 1.00 for all but keyword, 0.90) |
+| Decline guard, decided before any LLM call | accuracy 93.1%, precision 76.5%, recall 76.5%: 13 of 17 unanswerable questions declined, 4 of 99 answerable ones wrongly declined |
+| Answers from Groq `gpt-oss-120b`, 20-question sample* | faithfulness 1.00, correctness 0.98 on the 11 answered; abstained correctly on 14 of 20 (3 rate-limit errors count as misses) |
+| Answers from local `qwen2.5:3b`, same 20 questions* | faithfulness 0.43, correctness 0.50; abstained correctly on 16 of 20 |
+| Tests | 22, ruff clean |
 
-Honest reading: on my own 8-document corpus retrieval is near ceiling, so the reranker adds only +0.5 point of Recall@1. That is a weakness of the test set, so I added the harder Wikipedia set, where each stage clearly earns its place (Recall@1 0.48 → 0.65 → 0.82). It is still only 30 questions, each written from one source sentence, so lexical overlap flatters retrieval. The 3B local model is the weak link in generation: the same questions score far higher on a 120B hosted model, so retrieval is not the bottleneck. The 120B judges its own answers, so those scores are optimistic. Details and caveats: [eval/RESULTS.md](eval/RESULTS.md).
+\* Measured 2026-10-08 on the earlier version of this repo with the same prompt, judge rubric, question sample and retrieval settings; not re-run on this version. The judge is the same model that wrote the answers, so these scores are optimistic.
 
-## Quickstart
-
-```bash
-cp backend/.env.example backend/.env
-docker compose -f infra/docker-compose.yml up --build
-```
-
-Frontend http://localhost:3000, API docs http://localhost:8000/docs. First boot pulls `llama3.2:3b` (~2 GB). There is no hosted demo; it runs locally.
-
-| Variable | Purpose |
-|---|---|
-| `CHAT_PROVIDER` | `ollama` (default), `openai`, `groq` or `gemini` |
-| `EMBEDDING_PROVIDER` | `local` (default, bge-small) or `openai` |
-| `OLLAMA_BASE_URL`, `OLLAMA_CHAT_MODEL` | local model endpoint and name |
-| `OPENAI_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY` | only for the matching hosted provider |
-| `LANGFUSE_*` | optional tracing, see above |
-| `JWT_SECRET_KEY`, `CORS_ORIGINS` | must be set to non-defaults outside local/test; the app refuses to start otherwise |
+How to read this: on my own 8 documents retrieval is close to perfect, so the reranker adds only half a point of Recall@1. That says more about the test set than the reranker, so I added the Wikipedia set, where each stage clearly helps (Recall@1 0.48 → 0.65 → 0.82). It is still only 30 questions, each written from one sentence of the source, so word overlap flatters retrieval. The small local model is the weak part of answering; the same questions score much higher with a 120B hosted model. Details: [eval/RESULTS.md](eval/RESULTS.md).
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  U[Upload PDF/DOCX/TXT/MD] --> C[Celery: parse, chunk by heading, embed]
-  C --> Q[(Qdrant vectors)]
-  C --> P[(Postgres full-text)]
-  A[Question] --> R[Rewrite with chat history]
-  R --> D[Dense search] & B[BM25 search]
+  U[Upload PDF, DOCX, MD, TXT] --> C[Parse, chunk by heading]
+  C --> P[(Postgres: text + full-text index)]
+  C --> Q[(Qdrant: vectors)]
+  A[Question] --> D[Dense search] & K[Keyword search]
   Q --> D
-  P --> B
-  D & B --> F[RRF fusion] --> X[Cross-encoder rerank]
-  X --> G{Score above threshold?}
+  P --> K
+  D & K --> F[Reciprocal Rank Fusion] --> X[Cross-encoder rerank]
+  X --> G{Best score above -0.6?}
   G -- no --> N[Decline]
   G -- yes --> L[LLM answer with citations, streamed]
 ```
 
-Stack: FastAPI, Postgres, Qdrant, Redis/Celery, Next.js. Every query is filtered by user at the retrieval layer, so one user cannot see another's documents. More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+| File | What it does |
+|---|---|
+| [app/parsing.py](app/parsing.py) | Parsers for the four file types and the chunker (500 tokens, 75 overlap, never across a heading) |
+| [app/search.py](app/search.py) | Embeddings (bge-small), Qdrant, Postgres keyword search, RRF, reranking |
+| [app/answer.py](app/answer.py) | The guard, the prompt, streaming from the LLM, citation parsing |
+| [app/api.py](app/api.py) | Upload, list and delete documents; `POST /ask` streams server-sent events |
+| [eval/run_eval.py](eval/run_eval.py) | Retrieval ablation, guard confusion matrix, optional answer judging |
 
-### Tracing (optional)
+## Quickstart
 
-Set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_HOST` and every question becomes a Langfuse trace: `rag.ask` → `rewrite_and_retrieve` (with per-stage timings) → `generate` (model, output). Off by default; install with `uv sync --extra tracing`. Question and answer text are sent only if `LANGFUSE_CAPTURE_CONTENT=true`. Verified against a local Langfuse v4 server; not run against Langfuse Cloud.
+Needs Docker, [uv](https://docs.astral.sh/uv/) and [Ollama](https://ollama.com) (or a Groq key, see `.env.example`).
 
-![Langfuse trace of one answered question](docs/screenshots/langfuse_trace.png)
+```bash
+docker compose up -d postgres qdrant
+uv sync
+ollama pull llama3.2:3b
+uv run uvicorn app.api:app
+```
 
-## Usage
+```bash
+curl -F file=@eval/datasets/documents/employee_handbook.md localhost:8000/documents
+curl -N localhost:8000/ask -H 'content-type: application/json' \
+  -d '{"question": "How many days of PTO do full-time employees accrue each year?"}'
+```
 
-1. Register, log in (JWT in httpOnly cookies, CSRF token).
-2. Upload documents on the Documents page; wait for status `ready`.
-3. Ask questions in Chat. Answers stream with inline citations, or the app declines.
+`docker compose up --build` runs the API in Docker too, still using Ollama on the host. API docs are at http://localhost:8000/docs.
 
-Optional: `automation/n8n/document_intake.json` is an n8n workflow that ingests a file by URL. Run end to end once in n8n 2.42.5 (ingest returned `ready`); see `automation/n8n/README.md` for what was and wasn't covered.
+## Design choices
 
-## Cloud deployment
+- **Postgres full-text search instead of a separate BM25 index.** Postgres generates the search column from the chunk text, so the keyword index can never fall out of sync. It ranks with `ts_rank_cd`, which is not BM25. The query's words are joined with OR, because `plainto_tsquery` joins them with AND, and then one word missing from the corpus returned nothing.
+- **Fusion by rank, not score.** Cosine similarity and `ts_rank_cd` are on different scales, so Reciprocal Rank Fusion (k = 60) adds up ranks instead.
+- **Guard before generation.** The reranker's best score decides whether to answer. The threshold of -0.6 comes from a sweep over the labeled set (the history is in [eval/RESULTS.md](eval/RESULTS.md)). The prompt is a second line of defence: it tells the model to decline when the excerpts only cover a related topic.
+- **One client for every LLM.** Ollama, Groq, Gemini and OpenAI all speak the OpenAI chat API, so switching is three settings.
 
-The stack ships with infrastructure as code for AWS in [infra/terraform](infra/terraform): one EC2 instance running `docker-compose.prod.yml`, a private encrypted and versioned S3 bucket for uploads (the app's `S3Storage` backend), a least-privilege IAM role instead of access keys, a security group limited to your IP, an Elastic IP, and a budget alert. A free-tier Render/Vercel path is in [docs/DEPLOY_FREE_TIER.md](docs/DEPLOY_FREE_TIER.md). Neither is currently deployed, and no live apply is recorded in this repo's checks, so treat the Terraform as unverified infrastructure code.
+## Evaluation
+
+```bash
+docker compose up -d postgres
+uv run python -m eval.run_eval                            # own set: retrieval + guard
+uv run python -m eval.run_eval --dataset wiki_eval.json   # harder set
+uv run python -m eval.run_eval --generate                 # also answer and judge 20 questions
+```
+
+The evaluation uses its own database (`rag_eval`) and an in-memory Qdrant, so it never touches uploaded documents. Relevant chunks are labeled by a verbatim phrase rather than a chunk id, so the labels survive re-chunking.
+
+## Also in this repo
+
+- [automation/n8n](automation/n8n): an n8n workflow that downloads a file from a URL and uploads it to the API. Not yet run against this version.
+- [infra/terraform](infra/terraform): one EC2 instance on AWS with an IAM role, SSM for secrets and a budget alert. Never applied; CI runs `terraform validate`.
 
 ## Limitations
 
-- Guard recall tops out at 76.5%: about 1 in 4 unanswerable questions still reaches the LLM. A threshold sweep found no better setting.
-- Evaluation set is 116 questions over 8 documents I wrote or chose, so it is small and not independent. Generation numbers use a 20-question sample, and the judge is the same 3B model that wrote the answers.
-- Fine-tuning the reranker on this corpus changed no ranking (null result, p = 1.0), so it is not used. Details in [docs/details.md](docs/details.md).
-- Local generation is slow on CPU (tens of seconds per answer).
-- Groq was run live (above). Gemini and OpenAI chat paths are covered by unit tests only, never run live.
-- No hosted demo. A free-tier Render/Vercel setup exists ([docs/DEPLOY_FREE_TIER.md](docs/DEPLOY_FREE_TIER.md)) but is not currently deployed.
-- Single-VM Docker Compose deployment; no Kubernetes, TLS proxy or automated CD.
+- The guard misses 4 of 17 unanswerable questions. They score high because the documents discuss a related topic, for example a remote-work policy for "can I work fully remotely from another country?". No threshold catches them without also declining real answers.
+- Both question sets are small and written by me, so they are not independent.
+- There is no login: anyone who can reach the API can read and delete every document.
+- Answers from a local model on CPU take tens of seconds.
 
-## Repository layout
+## Project history
 
-```
-backend/   FastAPI app, Alembic migrations, tests
-frontend/  Next.js UI
-eval/      labeled datasets (own corpus + Wikipedia), metrics, run scripts, RAGAS, reranker experiment
-infra/     dev docker-compose and Dockerfiles
-docs/      ARCHITECTURE, API, DEPLOY_FREE_TIER, PROGRESS, details
-automation/n8n/  document-intake workflow (run once, see its README)
-```
+On 2026-12-07 this repo was cut from about 13,400 lines to about 1,200. The earlier version is in the git history before that date. It also had a Next.js UI, multi-user login (JWT cookies and CSRF), conversations with query rewriting, Celery workers, Langfuse tracing, Prometheus metrics, S3 storage, a RAGAS cross-check, a latency benchmark and a reranker fine-tuning experiment (it changed no ranking, p = 1.0, so it was not used).
 
-## Checks
+## License
 
-```bash
-cd backend && uv sync --dev && uv run alembic upgrade head
-uv run ruff check . && uv run pytest              # backend tests
-uv run pytest ../eval/tests                       # eval tests
-uv run python ../eval/run_eval.py --retrieval-only   # retrieval table, no LLM
-uv run python ../eval/run_all.py                  # retrieval + guard + latency
-EVAL_DATASET=../eval/datasets/wiki_eval.json uv run python ../eval/run_eval.py --retrieval-only   # harder set
-pip install -r ../eval/requirements-ragas.txt     # in a separate venv
-CHAT_PROVIDER=groq uv run python ../eval/run_eval.py --output ../eval/results/generation_groq.json   # then:
-python ../eval/ragas_eval.py ../eval/results/generation_groq.json   # JUDGE_* env vars select the judge
-```
-
-CI runs lint, tests, dependency audit, eval and image builds on every push.
-
-## Roadmap and license
-
-Next: evaluate with a stronger judge model, grow the question set beyond 8 documents. MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).
