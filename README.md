@@ -4,9 +4,9 @@ Question answering over your own documents. Hybrid search (dense vectors plus Po
 
 [![CI](https://github.com/nithya-prakash/HybridRAG/actions/workflows/ci.yml/badge.svg)](https://github.com/nithya-prakash/HybridRAG/actions/workflows/ci.yml) ![Python 3.12](https://img.shields.io/badge/python-3.12-blue) ![License MIT](https://img.shields.io/badge/license-MIT-green)
 
-![Upload a Markdown file and a PDF, get streamed answers with citations (with the PDF page), and a decline for a question the documents do not cover](docs/demo.gif)
+![In the browser: upload a Markdown file and a PDF, ask, watch the answers stream in with their sources (with the PDF page), and see a question the documents do not cover declined](docs/demo.gif)
 
-Recorded 2026-12-10 with a local `qwen2.5:7b` through Ollama (the default is `llama3.2:3b`); pauses longer than 2.5 s are cut. The decline at the end comes from the guard, so the model is never called for it.
+Recorded in Chrome against this version, with a local `qwen2.5:7b` through Ollama (the default is `llama3.2:3b`). The wait before each answer starts (about half a minute with this model on a MacBook) is cut; the answers then stream in real time. The last question is declined by the guard, so the model is never called for it.
 
 ## Results
 
