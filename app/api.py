@@ -6,7 +6,7 @@ from pathlib import Path
 
 import openai
 from fastapi import Depends, FastAPI, HTTPException, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,10 +26,17 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="HybridRAG", lifespan=lifespan)
+PAGE = Path(__file__).parent / "static" / "index.html"
 
 
 class Question(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
+
+
+@app.get("/", include_in_schema=False)
+async def page():
+    """A small web page over this API, for trying it in a browser."""
+    return FileResponse(PAGE)
 
 
 @app.get("/health")

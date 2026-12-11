@@ -1,0 +1,162 @@
+<!doctype html>
+<!-- A small page over the API: upload documents, ask, read the streamed answer and its sources.
+     No build step. Answers and excerpts are only ever set with textContent, never as HTML. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HybridRAG</title>
+<style>
+  :root { --ink: #1f2933; --muted: #62707d; --line: #dde3e8; --accent: #0f766e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.55 -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink);
+         background: #f4f6f8; height: 100vh; display: flex; flex-direction: column; }
+  header { padding: 14px 28px; background: #12302d; color: #fff; display: flex; gap: 14px;
+           align-items: baseline; }
+  header h1 { margin: 0; font-size: 19px; } header span { color: #9cc3bd; font-size: 13px; }
+  .layout { flex: 1; display: grid; grid-template-columns: 300px 1fr; min-height: 0; }
+  aside { border-right: 1px solid var(--line); background: #fff; padding: 18px 20px; overflow: auto; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+       margin: 0 0 10px; }
+  .upload { display: block; text-align: center; padding: 9px; border: 1px dashed var(--accent);
+            border-radius: 8px; color: var(--accent); cursor: pointer; }
+  #upload { display: none; }
+  #documents { list-style: none; margin: 12px 0 0; padding: 0; }
+  #documents li { display: flex; justify-content: space-between; gap: 8px; padding: 7px 0;
+                  border-bottom: 1px solid var(--line); font-size: 14px; }
+  #documents button { border: 0; background: none; color: var(--muted); cursor: pointer; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .chat { display: flex; flex-direction: column; min-height: 0; }
+  #thread { flex: 1; overflow: auto; padding: 22px 32px; }
+  .question { margin: 18px 0 8px auto; max-width: 70%; width: fit-content; padding: 8px 14px;
+              border-radius: 14px; background: var(--accent); color: #fff; }
+  .answer { max-width: 85%; background: #fff; border: 1px solid var(--line); border-radius: 12px;
+            padding: 12px 16px; }
+  .answer .text:empty::before { content: "Searching and reading…"; color: var(--muted); }
+  .answer.declined { background: #fbfbf6; border-style: dashed; }
+  .marker { color: var(--accent); font-weight: 600; }
+  .sources { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; font-size: 13px; }
+  .sources div { margin: 4px 0; color: var(--muted); }
+  .sources b { color: var(--ink); font-weight: 600; }
+  form { display: flex; gap: 10px; padding: 14px 32px; border-top: 1px solid var(--line); background: #fff; }
+  input { flex: 1; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+  form button { font: inherit; padding: 10px 20px; border: 0; border-radius: 8px; background: var(--accent);
+                color: #fff; cursor: pointer; }
+  form button:disabled { opacity: .55; }
+</style>
+</head>
+<body>
+<header><h1>HybridRAG</h1><span>answers from your own documents, with sources, or an honest "I don't know"</span></header>
+<div class="layout">
+  <aside>
+    <h2>Documents</h2>
+    <label class="upload" id="upload-label" for="upload">Upload a file</label>
+    <input id="upload" type="file" accept=".pdf,.docx,.md,.txt">
+    <p class="muted" id="upload-status">PDF, Word, Markdown or text</p>
+    <ul id="documents"></ul>
+  </aside>
+  <div class="chat">
+    <div id="thread"><p class="muted">Upload documents, then ask about them.</p></div>
+    <form id="ask">
+      <input id="question" placeholder="Ask a question about your documents" required>
+      <button>Ask</button>
+    </form>
+  </div>
+</div>
+<script>
+const $ = (selector) => document.querySelector(selector);
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+async function loadDocuments() {
+  const docs = await (await fetch("/documents")).json();
+  $("#documents").replaceChildren(...docs.map((d) => {
+    const item = el("li");
+    const remove = el("button", null, "×");
+    remove.title = `Delete ${d.filename}`;
+    remove.onclick = async () => { await fetch(`/documents/${d.id}`, { method: "DELETE" }); loadDocuments(); };
+    item.append(el("span", null, d.filename), el("span", "muted", `${d.chunks} chunks`), remove);
+    return item;
+  }));
+}
+
+$("#upload").addEventListener("change", async (event) => {
+  const file = event.target.files[0];
+  if (!file) return;
+  $("#upload-status").textContent = `Indexing ${file.name}…`;
+  const form = new FormData();
+  form.append("file", file);
+  const response = await fetch("/documents", { method: "POST", body: form });
+  const body = await response.json();
+  $("#upload-status").textContent = response.ok ? `${body.filename}: ${body.chunks} chunks indexed` : body.detail;
+  event.target.value = "";
+  await loadDocuments();
+});
+
+// Shows "[1]" markers in the answer in colour, still as text nodes.
+function withMarkers(text) {
+  return text.split(/(\[\d+\])/).map((part) => (/^\[\d+\]$/.test(part) ? el("span", "marker", part) : part));
+}
+
+function finish(answer, text, result) {
+  answer.classList.add("done");
+  if (result.declined) {
+    answer.classList.add("declined");
+    answer.append(el("div", "sources", "No passage scored high enough, so the model was not asked."));
+    return;
+  }
+  text.replaceChildren(...withMarkers(text.textContent));
+  const sources = el("div", "sources");
+  for (const c of result.citations) {
+    const row = el("div");
+    const page = c.page_number != null ? `, page ${c.page_number}` : "";
+    row.append(el("b", null, `[${c.marker}] ${c.filename}${page}`), ` ${c.excerpt.slice(0, 140)}…`);
+    sources.append(row);
+  }
+  answer.append(sources);
+}
+
+$("#ask").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const question = $("#question").value;
+  const thread = $("#thread");
+  if (thread.querySelector("p.muted")) thread.replaceChildren();
+  const answer = el("div", "answer");
+  const text = el("div", "text");
+  answer.append(text);
+  thread.append(el("div", "question", question), answer);
+  $("#question").value = "";
+  $("#ask button").disabled = true;
+  try {
+    const response = await fetch("/ask", { method: "POST", headers: { "content-type": "application/json" },
+                                           body: JSON.stringify({ question }) });
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      let end;
+      while ((end = buffer.indexOf("\n\n")) >= 0) {  // server-sent events: "data: {...}\n\n"
+        const event = JSON.parse(buffer.slice(6, end));
+        buffer = buffer.slice(end + 2);
+        if (event.type === "token") text.textContent += event.text;
+        else if (event.type === "done") finish(answer, text, event);
+        else { text.textContent = event.message; answer.classList.add("done"); }
+        thread.scrollTop = thread.scrollHeight;
+      }
+    }
+  } finally {
+    $("#ask button").disabled = false;
+  }
+});
+
+loadDocuments();
+</script>
+</body>
+</html>

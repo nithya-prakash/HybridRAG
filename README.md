@@ -19,7 +19,7 @@ Retrieval and guard numbers were re-run twice on 2026-12-07 on this version with
 | Decline guard, decided before any LLM call | accuracy 93.1%, precision 76.5%, recall 76.5%: 13 of 17 unanswerable questions declined, 4 of 99 answerable ones wrongly declined |
 | Answers from Groq `gpt-oss-120b`, 20-question sample* | faithfulness 1.00, correctness 0.98 on the 11 answered; abstained correctly on 14 of 20 (3 rate-limit errors count as misses) |
 | Answers from local `qwen2.5:3b`, same 20 questions* | faithfulness 0.43, correctness 0.50; abstained correctly on 16 of 20 |
-| Tests | 22, ruff clean |
+| Tests | 23, ruff clean |
 
 \* Measured 2026-10-08 on the earlier version of this repo with the same prompt, judge rubric, question sample and retrieval settings; not re-run on this version. The judge is the same model that wrote the answers, so these scores are optimistic.
 
@@ -47,6 +47,7 @@ flowchart LR
 | [app/search.py](app/search.py) | Embeddings (bge-small), Qdrant, Postgres keyword search, RRF, reranking |
 | [app/answer.py](app/answer.py) | The guard, the prompt, streaming from the LLM, citation parsing |
 | [app/api.py](app/api.py) | Upload, list and delete documents; `POST /ask` streams server-sent events |
+| [app/static/index.html](app/static/index.html) | The web page at `/`: upload, ask, read the streamed answer and its sources (plain HTML and JavaScript) |
 | [eval/run_eval.py](eval/run_eval.py) | Retrieval ablation, guard confusion matrix, optional answer judging |
 
 ## Quickstart
@@ -59,6 +60,8 @@ uv sync
 ollama pull llama3.2:3b
 uv run uvicorn app.api:app
 ```
+
+Open http://localhost:8000 to upload documents and ask questions in the browser, or use the API:
 
 ```bash
 curl -F file=@eval/datasets/documents/employee_handbook.md localhost:8000/documents

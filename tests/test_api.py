@@ -40,3 +40,10 @@ async def test_rejects_unsupported_and_empty_files(db):
         empty = await client.post("/documents", files={"file": ("empty.txt", b"\n\n")})
     assert exe.status_code == 415
     assert empty.status_code == 422
+
+
+async def test_web_page_is_served():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        r = await client.get("/")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
+    assert "HybridRAG" in r.text
