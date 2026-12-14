@@ -4,9 +4,9 @@ Question answering over your own documents. Hybrid search (dense vectors plus Po
 
 [![CI](https://github.com/nithya-prakash/HybridRAG/actions/workflows/ci.yml/badge.svg)](https://github.com/nithya-prakash/HybridRAG/actions/workflows/ci.yml) ![Python 3.12](https://img.shields.io/badge/python-3.12-blue) ![License MIT](https://img.shields.io/badge/license-MIT-green)
 
-![In the browser: upload a Markdown file and a PDF, ask, watch the answers stream in with their sources (with the PDF page), and see a question the documents do not cover declined](docs/demo.gif)
+![In the browser, in real time: upload a Markdown file and a PDF and watch them get indexed, ask, watch the answers stream in with their sources (with the PDF page), and see a question the documents do not cover declined](docs/demo.gif)
 
-Recorded in Chrome against this version, with a local `qwen2.5:7b` through Ollama (the default is `llama3.2:3b`). The wait before each answer starts (about half a minute with this model on a MacBook) is cut; the answers then stream in real time. The last question is declined by the guard, so the model is never called for it.
+Recorded in Chrome against this version in real time, with no cuts or speed-up, using `openai/gpt-oss-120b` on Groq (see `.env.example`; the default is a local `llama3.2:3b` through Ollama, which is much slower: about half a minute before an answer starts with a 7B model on a MacBook). The last question is declined by the guard, so the model is never called for it.
 
 ## Results
 
@@ -47,7 +47,7 @@ flowchart LR
 | [app/search.py](app/search.py) | Embeddings (bge-small), Qdrant, Postgres keyword search, RRF, reranking |
 | [app/answer.py](app/answer.py) | The guard, the prompt, streaming from the LLM, citation parsing |
 | [app/api.py](app/api.py) | Upload, list and delete documents; `POST /ask` streams server-sent events |
-| [app/static/index.html](app/static/index.html) | The web page at `/`: upload, ask, read the streamed answer and its sources (plain HTML and JavaScript) |
+| [app/static/index.html](app/static/index.html) | The web page at `/`: upload documents, ask, read the streamed answer and its sources (plain HTML and JavaScript) |
 | [eval/run_eval.py](eval/run_eval.py) | Retrieval ablation, guard confusion matrix, optional answer judging |
 
 ## Quickstart
