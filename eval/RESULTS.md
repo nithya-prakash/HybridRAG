@@ -70,6 +70,38 @@ lowest-scoring answerable one above it (+0.15). -0.6 sits in that gap. Compared 
 catches 2 more unanswerable questions and wrongly declines 3 more answerable ones; for this
 app a confident wrong answer is the worse mistake.
 
+## Vector stores
+
+`python -m eval.compare_stores` indexes the same chunks with the same embeddings in Qdrant, FAISS
+(`IndexFlatIP`, exact) and Chroma (HNSW, cosine), then runs the retrieval evaluation on each.
+
+| Set (chunks) | Dense Recall@1 / MRR | Hybrid + rerank Recall@1 | Median dense search: Qdrant / FAISS / Chroma |
+|---|---|---|---|
+| Own set (50) | 0.924 / 0.976 for all three | 0.929 for all three | 0.31 / 0.21 / 2.67 ms |
+| Wikipedia (416) | 0.483 / 0.719 for all three | 0.817 for all three | 0.60 / 0.11 / 1.31 ms |
+
+The quality numbers match the rows above exactly. At a few hundred chunks every store finds the same
+neighbours, so the choice only matters for speed, persistence and running without a server. Times
+are one laptop run (Apple Silicon, in-process Qdrant) and include each client's own overhead.
+
+## Answers scored with RAGAS
+
+`python -m eval.ragas_eval --judge-model qwen/qwen3.8-27b`: the same 20-question sample, answered
+by Groq `openai/gpt-oss-120b` and scored by RAGAS 0.4 with `qwen/qwen3.8-27b` as the judge, so
+the model that wrote an answer does not grade it.
+
+| | Count | Faithfulness | Answer relevancy |
+|---|---|---|---|
+| Answerable, answered | 13 | 0.96 (12 at 1.0, 1 at 0.5) | 0.92 |
+| Not answerable, guard let it through, model declined | 1 | 1.0 | 0.0 |
+| Declined by the guard | 5 (2 correct, 3 answerable) | not scored | not scored |
+| Rate-limited by Groq while scoring | 1 | | |
+
+The one answer at 0.5 cites two documents that disagree (a postmortem is due within 3 business
+days in one and 5 in the other); the judge counted one of the two claims as unsupported. RAGAS
+gives a refusal an answer relevancy of 0, which is why the model's own correct decline scores 0.
+With 14 scored answers these are a sanity check, not a benchmark.
+
 ## Answers (not re-run on this version)
 
 Measured 2026-10-08 on the earlier version with the same prompt, judge rubric, 20-question
@@ -91,3 +123,4 @@ it varies between runs.
   it changed no ranking that mattered (paired test p = 1.0), so the stock model stayed.
 - **RAGAS** as a second judge on the Groq sample: faithfulness 0.98, context precision 1.00 on
   the 11 answered. It agreed with the main judge, so it was dropped with the larger code base.
+  It is back as `eval/ragas_eval.py`, now with a separate judge model (see above).
