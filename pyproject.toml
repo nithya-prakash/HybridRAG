@@ -20,8 +20,14 @@ dependencies = [
     "torch>=2.0",
 ]
 
+[project.optional-dependencies]
+# Alternative stores for the dense search (VECTOR_STORE=faiss or chroma).
+stores = ["faiss-cpu>=1.9", "chromadb>=1.0"]
+
 [dependency-groups]
 dev = ["pytest>=8.3", "pytest-asyncio>=0.24", "ruff>=0.7", "httpx>=0.27"]
+# Only for eval/ragas_eval.py.
+ragas = ["ragas>=0.4,<0.5"]
 
 [tool.uv]
 package = false

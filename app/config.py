@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -10,6 +11,11 @@ class Settings(BaseSettings):
     # A server URL, or ":memory:" for an in-process Qdrant (tests and evaluation).
     qdrant_url: str = "http://localhost:6333"
     qdrant_collection: str = "chunks"
+    # Store for the dense search. faiss and chroma run inside the API process and keep
+    # their files in vector_store_path (":memory:" keeps nothing); they need
+    # `uv sync --extra stores`.
+    vector_store: Literal["qdrant", "faiss", "chroma"] = "qdrant"
+    vector_store_path: str = "data/vectors"
 
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_dim: int = 384

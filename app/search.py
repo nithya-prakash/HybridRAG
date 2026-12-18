@@ -1,17 +1,18 @@
-"""Hybrid search: dense (Qdrant) and keyword (Postgres full-text) results are merged
-with Reciprocal Rank Fusion, then a cross-encoder reranks the merged list."""
+"""Hybrid search: dense (a vector store: Qdrant, FAISS or Chroma) and keyword (Postgres
+full-text) results are merged with Reciprocal Rank Fusion, then a cross-encoder reranks
+the merged list."""
 
 import asyncio
 import uuid
 from dataclasses import dataclass
 from functools import lru_cache
 
-from qdrant_client import AsyncQdrantClient, models
 from sqlalchemy import Text, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.db import Chunk, Document
+from app.vector_stores import ChromaStore, FaissStore, QdrantStore, VectorStore
 
 
 @dataclass
@@ -49,43 +50,26 @@ def rerank_scores(query: str, passages: list[str]) -> list[float]:
 
 
 @lru_cache
-def qdrant() -> AsyncQdrantClient:
-    return AsyncQdrantClient(location=get_settings().qdrant_url)
+def vector_store() -> VectorStore:
+    settings = get_settings()
+    if settings.vector_store == "faiss":
+        return FaissStore(settings.vector_store_path, settings.embedding_dim)
+    if settings.vector_store == "chroma":
+        return ChromaStore(settings.vector_store_path, settings.qdrant_collection)
+    return QdrantStore(settings.qdrant_url, settings.qdrant_collection, settings.embedding_dim)
 
 
 async def index_chunks(chunks: list[Chunk]) -> None:
-    settings = get_settings()
-    client = qdrant()
-    if not await client.collection_exists(settings.qdrant_collection):
-        await client.create_collection(
-            settings.qdrant_collection,
-            vectors_config=models.VectorParams(
-                size=settings.embedding_dim, distance=models.Distance.COSINE
-            ),
-        )
     vectors = await asyncio.to_thread(embed_texts, [c.content for c in chunks])
-    points = [
-        models.PointStruct(id=str(c.id), vector=v, payload={"document_id": str(c.document_id)})
-        for c, v in zip(chunks, vectors, strict=True)
-    ]
-    await client.upsert(settings.qdrant_collection, points=points)
+    await vector_store().add([c.id for c in chunks], [c.document_id for c in chunks], vectors)
 
 
 async def delete_from_index(document_id: uuid.UUID) -> None:
-    collection = get_settings().qdrant_collection
-    if await qdrant().collection_exists(collection):
-        match = models.FieldCondition(
-            key="document_id", match=models.MatchValue(value=str(document_id))
-        )
-        await qdrant().delete(collection, points_selector=models.Filter(must=[match]))
+    await vector_store().delete_document(document_id)
 
 
 async def dense_search(query_vector: list[float], top_k: int) -> list[uuid.UUID]:
-    collection = get_settings().qdrant_collection
-    if not await qdrant().collection_exists(collection):
-        return []
-    response = await qdrant().query_points(collection, query=query_vector, limit=top_k)
-    return [uuid.UUID(str(point.id)) for point in response.points]
+    return await vector_store().search(query_vector, top_k)
 
 
 async def keyword_search(db: AsyncSession, query: str, top_k: int) -> list[uuid.UUID]:

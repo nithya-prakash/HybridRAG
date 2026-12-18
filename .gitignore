@@ -21,3 +21,6 @@ eval/results/*.json
 infra/terraform/.terraform/
 infra/terraform/*.tfstate*
 infra/terraform/*.tfvars
+
+# FAISS and Chroma files (VECTOR_STORE_PATH)
+data/vectors/

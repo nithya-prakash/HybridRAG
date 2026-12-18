@@ -49,8 +49,6 @@ def no_models(monkeypatch):
 async def db():
     await create_database_if_missing()
     await create_tables(drop_first=True)
-    collection = get_settings().qdrant_collection
-    if await search.qdrant().collection_exists(collection):
-        await search.qdrant().delete_collection(collection)
+    search.vector_store.cache_clear()  # a fresh in-process store for every test
     async with SessionLocal() as session:
         yield session
