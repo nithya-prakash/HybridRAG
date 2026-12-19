@@ -1,6 +1,6 @@
 """Hybrid search: dense (a vector store: Qdrant, FAISS or Chroma) and keyword (Postgres
-full-text) results are merged with Reciprocal Rank Fusion, then a cross-encoder reranks
-the merged list."""
+full-text or Elasticsearch) results are merged with Reciprocal Rank Fusion, then a
+cross-encoder reranks the merged list."""
 
 import asyncio
 import uuid
@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.db import Chunk, Document
+from app.keyword_index import ElasticsearchIndex
 from app.vector_stores import ChromaStore, FaissStore, QdrantStore, VectorStore
 
 
@@ -59,13 +60,27 @@ def vector_store() -> VectorStore:
     return QdrantStore(settings.qdrant_url, settings.qdrant_collection, settings.embedding_dim)
 
 
+@lru_cache
+def elasticsearch_index() -> ElasticsearchIndex | None:
+    """None with the default Postgres keyword search, which indexes itself."""
+    settings = get_settings()
+    if settings.keyword_search != "elasticsearch":
+        return None
+    return ElasticsearchIndex(settings.elasticsearch_url, settings.elasticsearch_index)
+
+
 async def index_chunks(chunks: list[Chunk]) -> None:
     vectors = await asyncio.to_thread(embed_texts, [c.content for c in chunks])
-    await vector_store().add([c.id for c in chunks], [c.document_id for c in chunks], vectors)
+    ids, document_ids = [c.id for c in chunks], [c.document_id for c in chunks]
+    await vector_store().add(ids, document_ids, vectors)
+    if (es := elasticsearch_index()) is not None:
+        await es.add(ids, document_ids, [c.content for c in chunks])
 
 
 async def delete_from_index(document_id: uuid.UUID) -> None:
     await vector_store().delete_document(document_id)
+    if (es := elasticsearch_index()) is not None:
+        await es.delete_document(document_id)
 
 
 async def dense_search(query_vector: list[float], top_k: int) -> list[uuid.UUID]:
@@ -73,9 +88,12 @@ async def dense_search(query_vector: list[float], top_k: int) -> list[uuid.UUID]
 
 
 async def keyword_search(db: AsyncSession, query: str, top_k: int) -> list[uuid.UUID]:
-    """Postgres full-text search ranked with ts_rank_cd. plainto_tsquery ANDs every
-    word, so one word missing from the corpus would return nothing; joining the same
-    stemmed terms with OR gives partial matches a score instead."""
+    """Postgres full-text search ranked with ts_rank_cd, or Elasticsearch BM25 with
+    KEYWORD_SEARCH=elasticsearch. plainto_tsquery ANDs every word, so one word missing
+    from the corpus would return nothing; joining the same stemmed terms with OR gives
+    partial matches a score instead."""
+    if (es := elasticsearch_index()) is not None:
+        return await es.search(query, top_k)
     and_query = func.plainto_tsquery("english", query)
     or_query = func.to_tsquery("english", func.replace(cast(and_query, Text), " & ", " | "))
     rank = func.ts_rank_cd(Chunk.search_vector, or_query)

@@ -16,6 +16,11 @@ class Settings(BaseSettings):
     # `uv sync --extra stores`.
     vector_store: Literal["qdrant", "faiss", "chroma"] = "qdrant"
     vector_store_path: str = "data/vectors"
+    # Keyword half of the search: Postgres full-text (default) or Elasticsearch BM25,
+    # which needs `uv sync --extra elasticsearch` and the compose profile of that name.
+    keyword_search: Literal["postgres", "elasticsearch"] = "postgres"
+    elasticsearch_url: str = "http://localhost:9200"
+    elasticsearch_index: str = "chunks"
 
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_dim: int = 384

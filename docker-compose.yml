@@ -19,6 +19,17 @@ services:
     ports: ["6333:6333"]
     volumes: [qdrant_data:/qdrant/storage]
 
+  # Only for KEYWORD_SEARCH=elasticsearch: docker compose --profile elasticsearch up -d
+  elasticsearch:
+    image: elasticsearch:9.6.0
+    profiles: ["elasticsearch"]
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"  # local only, like the other services here
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    ports: ["9200:9200"]
+    volumes: [elasticsearch_data:/usr/share/elasticsearch/data]
+
   api:
     build: .
     env_file:
@@ -40,3 +51,4 @@ services:
 volumes:
   postgres_data:
   qdrant_data:
+  elasticsearch_data:
