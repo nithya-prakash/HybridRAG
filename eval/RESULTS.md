@@ -84,6 +84,25 @@ The quality numbers match the rows above exactly. At a few hundred chunks every 
 neighbours, so the choice only matters for speed, persistence and running without a server. Times
 are one laptop run (Apple Silicon, in-process Qdrant) and include each client's own overhead.
 
+## Keyword search
+
+`python -m eval.compare_keyword` runs the retrieval evaluation with Postgres full-text
+(`ts_rank_cd`) and with Elasticsearch 9.6 (BM25) as the keyword half. Both use English stemming
+and OR the question's words; the dense half is the same in-process Qdrant. Two runs each.
+
+| Set (chunks) | Keyword R@1 / MRR: Postgres | Keyword R@1 / MRR: Elasticsearch | Hybrid RRF R@1: Postgres / Elasticsearch | Hybrid + rerank R@1 | Median keyword search: Postgres / Elasticsearch |
+|---|---|---|---|---|---|
+| Own set (50) | 0.793–0.803 / 0.892–0.897 | 0.909 / 0.970 | 0.894 / 0.934 | 0.929 for both | 2.6–2.7 / 3.3–5.6 ms |
+| Wikipedia (416) | 0.517–0.550 / 0.683–0.698 | 0.717 / 0.856 | 0.617–0.650 / 0.683 | 0.817 for both | 14–15 / 3.9–4.8 ms |
+
+BM25 ranks clearly better on its own: it weighs rare words up (IDF), which `ts_rank_cd` does not
+do. It lifts plain RRF too. After the cross-encoder both give the same top passages, because the
+right chunk is among the 40 fused candidates either way and the reranker re-orders them.
+Elasticsearch gave identical results in both runs; Postgres moves a little because random chunk
+ids break its ties. Times are one laptop run and include each client's own overhead (asyncpg, or
+HTTP to the container). Postgres stays the default: one service fewer, and its index is generated
+from the chunk text, so it cannot fall out of sync.
+
 ## Answers scored with RAGAS
 
 `python -m eval.ragas_eval --judge-model qwen/qwen3.8-27b`: the same 20-question sample, answered

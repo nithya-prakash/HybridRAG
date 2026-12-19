@@ -1,6 +1,6 @@
 # HybridRAG
 
-Question answering over your own documents. Hybrid search (dense vectors plus Postgres full-text) finds candidate passages, a cross-encoder reranks them, and the answer cites the passages it used. When even the best passage scores low, the app declines instead of asking the LLM.
+Question answering over your own documents. Hybrid search (dense vectors plus Postgres full-text or Elasticsearch) finds candidate passages, a cross-encoder reranks them, and the answer cites the passages it used. When even the best passage scores low, the app declines instead of asking the LLM.
 
 [![CI](https://github.com/nithya-prakash/HybridRAG/actions/workflows/ci.yml/badge.svg)](https://github.com/nithya-prakash/HybridRAG/actions/workflows/ci.yml) ![Python 3.12](https://img.shields.io/badge/python-3.12-blue) ![License MIT](https://img.shields.io/badge/license-MIT-green)
 
@@ -20,10 +20,11 @@ Retrieval and guard numbers were re-run twice on 2026-12-07 on this version with
 | Answers from Groq `gpt-oss-120b`, 20-question sample* | faithfulness 1.00, correctness 0.98 on the 11 answered; abstained correctly on 14 of 20 (3 rate-limit errors count as misses) |
 | Answers from local `qwen2.5:3b`, same 20 questions* | faithfulness 0.43, correctness 0.50; abstained correctly on 16 of 20 |
 | Same retrieval in FAISS and Chroma instead of Qdrant (`VECTOR_STORE`) | Identical Recall@1, MRR and nDCG on both sets for all three stores. Median dense search on the Wikipedia set: FAISS 0.11 ms, Qdrant 0.60 ms, Chroma 1.31 ms |
+| Elasticsearch BM25 instead of Postgres full-text for the keyword search (`KEYWORD_SEARCH`) | Keyword Recall@1 on the own set 0.79–0.80 → 0.909, on the Wikipedia set 0.52–0.55 → 0.717. Hybrid + rerank is unchanged (0.929 and 0.817): the reranker already fixes Postgres's weaker order. Median keyword search on the Wikipedia set: Postgres 14–15 ms, Elasticsearch 4–5 ms |
 | Answers scored with RAGAS: Groq `gpt-oss-120b` answers, `qwen3.8-27b` judges | faithfulness 0.96 and answer relevancy 0.92 on the 13 answerable questions it answered; the guard declined 3 answerable questions, 1 score failed on a rate limit |
-| Tests | 37, ruff clean |
+| Tests | 42, ruff clean |
 
-The store and RAGAS rows come from `eval/compare_stores.py` and `eval/ragas_eval.py`. The stores agree because the corpus is small: FAISS here is exact search, and Chroma's approximate index finds the same neighbours at this size. RAGAS uses a different model as the judge, so unlike the rows below the answering model does not grade itself.
+The store, keyword-search and RAGAS rows come from `eval/compare_stores.py`, `eval/compare_keyword.py` and `eval/ragas_eval.py`. The stores agree because the corpus is small: FAISS here is exact search, and Chroma's approximate index finds the same neighbours at this size. RAGAS uses a different model as the judge, so unlike the rows below the answering model does not grade itself.
 
 \* Measured 2026-10-08 on the earlier version of this repo with the same prompt, judge rubric, question sample and retrieval settings; not re-run on this version. The judge is the same model that wrote the answers, so these scores are optimistic.
 
@@ -39,6 +40,8 @@ flowchart LR
   A[Question] --> D[Dense search] & K[Keyword search]
   Q --> D
   P --> K
+  C -.-> E[(Elasticsearch, optional)]
+  E -.-> K
   D & K --> F[Reciprocal Rank Fusion] --> X[Cross-encoder rerank]
   X --> G{Best score above -0.6?}
   G -- no --> N[Decline]
@@ -48,13 +51,14 @@ flowchart LR
 | File | What it does |
 |---|---|
 | [app/parsing.py](app/parsing.py) | Parsers for the four file types and the chunker (500 tokens, 75 overlap, never across a heading) |
-| [app/search.py](app/search.py) | Embeddings (bge-small), Postgres keyword search, RRF, reranking |
+| [app/search.py](app/search.py) | Embeddings (bge-small), keyword search (Postgres or Elasticsearch), RRF, reranking |
+| [app/keyword_index.py](app/keyword_index.py) | The optional Elasticsearch index: add, delete a document, BM25 search |
 | [app/vector_stores.py](app/vector_stores.py) | The same three operations (add, delete a document, search) for Qdrant, FAISS and Chroma |
 | [app/answer.py](app/answer.py) | The guard, the prompt, streaming from the LLM, citation parsing |
 | [app/api.py](app/api.py) | Upload, list and delete documents; `POST /ask` streams server-sent events |
 | [app/static/index.html](app/static/index.html) | The web page at `/`: upload documents, ask, read the streamed answer and its sources (plain HTML and JavaScript) |
 | [eval/run_eval.py](eval/run_eval.py) | Retrieval ablation, guard confusion matrix, optional answer judging |
-| [eval/compare_stores.py](eval/compare_stores.py), [eval/ragas_eval.py](eval/ragas_eval.py) | Retrieval and search time per vector store; RAGAS faithfulness and answer relevancy |
+| [eval/compare_stores.py](eval/compare_stores.py), [eval/compare_keyword.py](eval/compare_keyword.py), [eval/ragas_eval.py](eval/ragas_eval.py) | Retrieval and search time per vector store and per keyword search; RAGAS faithfulness and answer relevancy |
 
 ## Quickstart
 
@@ -77,11 +81,13 @@ curl -N localhost:8000/ask -H 'content-type: application/json' \
 
 Qdrant is the default vector store. To use FAISS or Chroma instead, run `uv sync --extra stores` and set `VECTOR_STORE=faiss` or `VECTOR_STORE=chroma`; both keep their files in `VECTOR_STORE_PATH` (default `data/vectors`) and need no server. Documents indexed in one store are not copied to another.
 
+Keyword search uses Postgres full-text by default. For Elasticsearch BM25, run `uv sync --extra elasticsearch`, start it with `docker compose --profile elasticsearch up -d elasticsearch` and set `KEYWORD_SEARCH=elasticsearch`. New chunks are then added to Elasticsearch too; documents indexed before the switch are not copied over.
+
 `docker compose up --build` runs the API in Docker too, still using Ollama on the host. API docs are at http://localhost:8000/docs.
 
 ## Design choices
 
-- **Postgres full-text search instead of a separate BM25 index.** Postgres generates the search column from the chunk text, so the keyword index can never fall out of sync. It ranks with `ts_rank_cd`, which is not BM25. The query's words are joined with OR, because `plainto_tsquery` joins them with AND, and then one word missing from the corpus returned nothing.
+- **Postgres full-text search instead of a separate BM25 index.** Postgres generates the search column from the chunk text, so the keyword index can never fall out of sync. It ranks with `ts_rank_cd`, which is not BM25. The query's words are joined with OR, because `plainto_tsquery` joins them with AND, and then one word missing from the corpus returned nothing. Elasticsearch's BM25 is an option and ranks better on its own (keyword Recall@1 0.72 against 0.52–0.55 on the Wikipedia set), but after reranking the top passages are the same, so Postgres stays the default: one service fewer and an index that cannot drift.
 - **Fusion by rank, not score.** Cosine similarity and `ts_rank_cd` are on different scales, so Reciprocal Rank Fusion (k = 60) adds up ranks instead.
 - **Guard before generation.** The reranker's best score decides whether to answer. The threshold of -0.6 comes from a sweep over the labeled set (the history is in [eval/RESULTS.md](eval/RESULTS.md)). The prompt is a second line of defence: it tells the model to decline when the excerpts only cover a related topic.
 - **One client for every LLM.** Ollama, Groq, Gemini and OpenAI all speak the OpenAI chat API, so switching is three settings.
