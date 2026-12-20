@@ -41,14 +41,16 @@ def normalize(text: str) -> str:
     return " ".join(text.split())
 
 
-async def build_index(db, dataset: dict) -> tuple[list[set], int]:
-    """Index every document, then turn each question's content markers (verbatim
-    phrases) into the ids of the chunks that contain them."""
+async def build_index(
+    db, dataset: dict, departments: dict[str, str] | None = None
+) -> tuple[list[set], int]:
+    """Index every document (optionally into a department), then turn each question's
+    content markers (verbatim phrases) into the ids of the chunks that contain them."""
     chunks = {}
     for doc in dataset["documents"]:
         path = DATASETS / doc["path"]
         _, chunks[doc["id"]] = await index_document(
-            db, path.name, doc["file_type"], path.read_bytes()
+            db, path.name, doc["file_type"], path.read_bytes(), (departments or {}).get(doc["id"])
         )
     relevant, missing = [], []
     for query in dataset["queries"]:

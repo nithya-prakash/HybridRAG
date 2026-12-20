@@ -107,6 +107,26 @@ ids break its ties. Times are one laptop run and include each client's own overh
 HTTP to the container). Postgres stays the default: one service fewer, and its index is generated
 from the chunk text, so it cannot fall out of sync.
 
+## Departments
+
+`python -m eval.access_eval` puts the compensation document in HR's department, the security
+policy and incident runbook in the security team's, and leaves the other five for everyone. It
+then asks the 99 answerable questions of the own set as four users. Row-level security in
+Postgres does the filtering; the search code is unchanged.
+
+| User | Questions they may see | Recall@1 on those | Questions about hidden documents | Declined | Chunks retrieved from hidden documents |
+|---|---|---|---|---|---|
+| admin | 99 | 0.929 | 0 | | 0 |
+| hr | 66 | 0.977 | 30 | 24 | 0 |
+| security | 83 | 0.928 | 15 | 14 | 0 |
+| no department | 50 | 0.990 | 45 | 38 | 0 |
+
+No chunk from a hidden document reached any user's results. Recall@1 is no lower than the
+admin's because there are fewer documents to confuse. 14 of the 90 questions about hidden
+documents were not declined: the user's own documents cover a related topic, so the LLM would
+answer from those. That is not a leak, but the answer may not fit the question. Three
+questions draw on both a visible and a hidden document and are left out.
+
 ## Answers scored with RAGAS
 
 `python -m eval.ragas_eval --judge-model qwen/qwen3.8-27b`: the same 20-question sample, answered

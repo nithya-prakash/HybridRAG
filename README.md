@@ -21,10 +21,11 @@ Retrieval and guard numbers were re-run twice on 2026-12-07 on this version with
 | Answers from local `qwen2.5:3b`, same 20 questions* | faithfulness 0.43, correctness 0.50; abstained correctly on 16 of 20 |
 | Same retrieval in FAISS, Chroma and Pinecone instead of Qdrant (`VECTOR_STORE`) | Identical Recall@1, MRR and nDCG on both sets for all four stores. Median dense search on the Wikipedia set: FAISS 0.15 ms, Qdrant 0.44 ms, Chroma 1.42 ms, Pinecone 3.48 ms (local emulator, over HTTP) |
 | Elasticsearch BM25 instead of Postgres full-text for the keyword search (`KEYWORD_SEARCH`) | Keyword Recall@1 on the own set 0.79–0.80 → 0.909, on the Wikipedia set 0.52–0.55 → 0.717. Hybrid + rerank is unchanged (0.929 and 0.817): the reranker already fixes Postgres's weaker order. Median keyword search on the Wikipedia set: Postgres 14–15 ms, Elasticsearch 4–5 ms |
+| Departments: Supabase sign-in and Postgres row-level security (`AUTH=supabase`) | 0 chunks from hidden documents retrieved, for 3 restricted users over 99 questions each. Recall@1 on the questions each may see 0.93–0.99 (admin 0.929); the guard declined 76 of 90 questions about documents the user can't see |
 | Answers scored with RAGAS: Groq `gpt-oss-120b` answers, `qwen3.8-27b` judges | faithfulness 0.96 and answer relevancy 0.92 on the 13 answerable questions it answered; the guard declined 3 answerable questions, 1 score failed on a rate limit |
-| Tests | 44, ruff clean |
+| Tests | 49, ruff clean |
 
-The store, keyword-search and RAGAS rows come from `eval/compare_stores.py`, `eval/compare_keyword.py` and `eval/ragas_eval.py`. The stores agree because the corpus is small: FAISS here is exact search, and Chroma's approximate index finds the same neighbours at this size. Pinecone ran in its local emulator, so its time is a local HTTP round trip, not the cloud service. RAGAS uses a different model as the judge, so unlike the rows below the answering model does not grade itself.
+The store, keyword-search, department and RAGAS rows come from `eval/compare_stores.py`, `eval/compare_keyword.py`, `eval/access_eval.py` and `eval/ragas_eval.py`. The stores agree because the corpus is small: FAISS here is exact search, and Chroma's approximate index finds the same neighbours at this size. Pinecone ran in its local emulator, so its time is a local HTTP round trip, not the cloud service. RAGAS uses a different model as the judge, so unlike the rows below the answering model does not grade itself.
 
 \* Measured 2026-10-08 on the earlier version of this repo with the same prompt, judge rubric, question sample and retrieval settings; not re-run on this version. The judge is the same model that wrote the answers, so these scores are optimistic.
 
@@ -56,9 +57,12 @@ flowchart LR
 | [app/vector_stores.py](app/vector_stores.py) | The same three operations (add, delete a document, search) for Qdrant, FAISS, Chroma and Pinecone |
 | [app/answer.py](app/answer.py) | The guard, the prompt, streaming from the LLM, citation parsing |
 | [app/api.py](app/api.py) | Upload, list and delete documents; `POST /ask` streams server-sent events |
+| [app/auth.py](app/auth.py) | Optional Supabase sign-in: checks the access token, reads the department and admin role |
+| [app/db.py](app/db.py) | Tables, and the row-level security policies that keep departments apart |
 | [app/static/index.html](app/static/index.html) | The web page at `/`: upload documents, ask, read the streamed answer and its sources (plain HTML and JavaScript) |
 | [eval/run_eval.py](eval/run_eval.py) | Retrieval ablation, guard confusion matrix, optional answer judging |
 | [eval/compare_stores.py](eval/compare_stores.py), [eval/compare_keyword.py](eval/compare_keyword.py), [eval/ragas_eval.py](eval/ragas_eval.py) | Retrieval and search time per vector store and per keyword search; RAGAS faithfulness and answer relevancy |
+| [eval/access_eval.py](eval/access_eval.py) | The same questions asked by users of different departments: leaks, Recall@1, declines |
 
 ## Quickstart
 
@@ -83,6 +87,8 @@ Qdrant is the default vector store. To use FAISS or Chroma instead, run `uv sync
 
 Keyword search uses Postgres full-text by default. For Elasticsearch BM25, run `uv sync --extra elasticsearch`, start it with `docker compose --profile elasticsearch up -d elasticsearch` and set `KEYWORD_SEARCH=elasticsearch`. New chunks are then added to Elasticsearch too; documents indexed before the switch are not copied over.
 
+**Departments (optional).** With `AUTH=supabase`, every request needs a Supabase access token (`Authorization: Bearer ...`). Set `SUPABASE_URL` to the project URL; tokens are checked against its public keys (older projects can set `SUPABASE_JWT_SECRET` instead). A user's department and admin role come from their `app_metadata`, which only a project admin can change, for example `{"department": "hr"}` or `{"role": "admin"}`. Users see the documents of their own department and those without one, and add documents to their own department; admins see everything and choose the department with `POST /documents?department=hr`. So far this is tested on the local Postgres with tokens signed in the tests, not yet against a live Supabase project. The web page at `/` does not sign in yet, so with `AUTH=supabase` use the API.
+
 `docker compose up --build` runs the API in Docker too, still using Ollama on the host. API docs are at http://localhost:8000/docs.
 
 ## Design choices
@@ -90,6 +96,7 @@ Keyword search uses Postgres full-text by default. For Elasticsearch BM25, run `
 - **Postgres full-text search instead of a separate BM25 index.** Postgres generates the search column from the chunk text, so the keyword index can never fall out of sync. It ranks with `ts_rank_cd`, which is not BM25. The query's words are joined with OR, because `plainto_tsquery` joins them with AND, and then one word missing from the corpus returned nothing. Elasticsearch's BM25 is an option and ranks better on its own (keyword Recall@1 0.72 against 0.52–0.55 on the Wikipedia set), but after reranking the top passages are the same, so Postgres stays the default: one service fewer and an index that cannot drift.
 - **Fusion by rank, not score.** Cosine similarity and `ts_rank_cd` are on different scales, so Reciprocal Rank Fusion (k = 60) adds up ranks instead.
 - **Guard before generation.** The reranker's best score decides whether to answer. The threshold of -0.6 comes from a sweep over the labeled set (the history is in [eval/RESULTS.md](eval/RESULTS.md)). The prompt is a second line of defence: it tells the model to decline when the excerpts only cover a related topic.
+- **Access control in the database.** Departments are enforced by Postgres row-level security, not by a `WHERE` clause in each query. Every transaction runs as a role that cannot bypass the policies, so keyword search, chunk loading and document listing are all filtered, and a chunk id that the vector store or Elasticsearch returns from another department is simply not found. The cost: the vector store and Elasticsearch know nothing about departments, so their restricted chunk ids still take candidate slots before fusion, and a user can get fewer than 20 dense candidates. Postgres keyword search filters before its limit, so it is not affected.
 - **One client for every LLM.** Ollama, Groq, Gemini and OpenAI all speak the OpenAI chat API, so switching is three settings.
 
 ## Evaluation
@@ -100,6 +107,7 @@ uv run python -m eval.run_eval                            # own set: retrieval +
 uv run python -m eval.run_eval --dataset wiki_eval.json   # harder set
 uv run python -m eval.run_eval --generate                 # also answer and judge 20 questions
 uv sync --extra stores --extra pinecone && uv run python -m eval.compare_stores   # Qdrant vs FAISS vs Chroma vs Pinecone (emulator)
+uv run python -m eval.access_eval                         # departments: leaks per user
 uv sync --group ragas && uv run python -m eval.ragas_eval --judge-model qwen/qwen3.8-27b
 ```
 
@@ -114,7 +122,7 @@ The evaluation uses its own database (`rag_eval`) and an in-memory Qdrant, so it
 
 - The guard misses 4 of 17 unanswerable questions. They score high because the documents discuss a related topic, for example a remote-work policy for "can I work fully remotely from another country?". No threshold catches them without also declining real answers.
 - Both question sets are small and written by me, so they are not independent.
-- There is no login: anyone who can reach the API can read and delete every document.
+- Sign-in is off by default (`AUTH=none`): then anyone who can reach the API can read and delete every document. The web page does not support sign-in yet.
 - Answers from a local model on CPU take tens of seconds.
 
 ## Project history
