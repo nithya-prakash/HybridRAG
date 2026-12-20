@@ -19,12 +19,12 @@ Retrieval and guard numbers were re-run twice on 2026-12-07 on this version with
 | Decline guard, decided before any LLM call | accuracy 93.1%, precision 76.5%, recall 76.5%: 13 of 17 unanswerable questions declined, 4 of 99 answerable ones wrongly declined |
 | Answers from Groq `gpt-oss-120b`, 20-question sample* | faithfulness 1.00, correctness 0.98 on the 11 answered; abstained correctly on 14 of 20 (3 rate-limit errors count as misses) |
 | Answers from local `qwen2.5:3b`, same 20 questions* | faithfulness 0.43, correctness 0.50; abstained correctly on 16 of 20 |
-| Same retrieval in FAISS and Chroma instead of Qdrant (`VECTOR_STORE`) | Identical Recall@1, MRR and nDCG on both sets for all three stores. Median dense search on the Wikipedia set: FAISS 0.11 ms, Qdrant 0.60 ms, Chroma 1.31 ms |
+| Same retrieval in FAISS, Chroma and Pinecone instead of Qdrant (`VECTOR_STORE`) | Identical Recall@1, MRR and nDCG on both sets for all four stores. Median dense search on the Wikipedia set: FAISS 0.15 ms, Qdrant 0.44 ms, Chroma 1.42 ms, Pinecone 3.48 ms (local emulator, over HTTP) |
 | Elasticsearch BM25 instead of Postgres full-text for the keyword search (`KEYWORD_SEARCH`) | Keyword Recall@1 on the own set 0.79–0.80 → 0.909, on the Wikipedia set 0.52–0.55 → 0.717. Hybrid + rerank is unchanged (0.929 and 0.817): the reranker already fixes Postgres's weaker order. Median keyword search on the Wikipedia set: Postgres 14–15 ms, Elasticsearch 4–5 ms |
 | Answers scored with RAGAS: Groq `gpt-oss-120b` answers, `qwen3.8-27b` judges | faithfulness 0.96 and answer relevancy 0.92 on the 13 answerable questions it answered; the guard declined 3 answerable questions, 1 score failed on a rate limit |
-| Tests | 42, ruff clean |
+| Tests | 44, ruff clean |
 
-The store, keyword-search and RAGAS rows come from `eval/compare_stores.py`, `eval/compare_keyword.py` and `eval/ragas_eval.py`. The stores agree because the corpus is small: FAISS here is exact search, and Chroma's approximate index finds the same neighbours at this size. RAGAS uses a different model as the judge, so unlike the rows below the answering model does not grade itself.
+The store, keyword-search and RAGAS rows come from `eval/compare_stores.py`, `eval/compare_keyword.py` and `eval/ragas_eval.py`. The stores agree because the corpus is small: FAISS here is exact search, and Chroma's approximate index finds the same neighbours at this size. Pinecone ran in its local emulator, so its time is a local HTTP round trip, not the cloud service. RAGAS uses a different model as the judge, so unlike the rows below the answering model does not grade itself.
 
 \* Measured 2026-10-08 on the earlier version of this repo with the same prompt, judge rubric, question sample and retrieval settings; not re-run on this version. The judge is the same model that wrote the answers, so these scores are optimistic.
 
@@ -36,7 +36,7 @@ How to read this: on my own 8 documents retrieval is close to perfect, so the re
 flowchart LR
   U[Upload PDF, DOCX, MD, TXT] --> C[Parse, chunk by heading]
   C --> P[(Postgres: text + full-text index)]
-  C --> Q[(Vectors: Qdrant, FAISS or Chroma)]
+  C --> Q[(Vectors: Qdrant, FAISS, Chroma or Pinecone)]
   A[Question] --> D[Dense search] & K[Keyword search]
   Q --> D
   P --> K
@@ -53,7 +53,7 @@ flowchart LR
 | [app/parsing.py](app/parsing.py) | Parsers for the four file types and the chunker (500 tokens, 75 overlap, never across a heading) |
 | [app/search.py](app/search.py) | Embeddings (bge-small), keyword search (Postgres or Elasticsearch), RRF, reranking |
 | [app/keyword_index.py](app/keyword_index.py) | The optional Elasticsearch index: add, delete a document, BM25 search |
-| [app/vector_stores.py](app/vector_stores.py) | The same three operations (add, delete a document, search) for Qdrant, FAISS and Chroma |
+| [app/vector_stores.py](app/vector_stores.py) | The same three operations (add, delete a document, search) for Qdrant, FAISS, Chroma and Pinecone |
 | [app/answer.py](app/answer.py) | The guard, the prompt, streaming from the LLM, citation parsing |
 | [app/api.py](app/api.py) | Upload, list and delete documents; `POST /ask` streams server-sent events |
 | [app/static/index.html](app/static/index.html) | The web page at `/`: upload documents, ask, read the streamed answer and its sources (plain HTML and JavaScript) |
@@ -79,7 +79,7 @@ curl -N localhost:8000/ask -H 'content-type: application/json' \
   -d '{"question": "How many days of PTO do full-time employees accrue each year?"}'
 ```
 
-Qdrant is the default vector store. To use FAISS or Chroma instead, run `uv sync --extra stores` and set `VECTOR_STORE=faiss` or `VECTOR_STORE=chroma`; both keep their files in `VECTOR_STORE_PATH` (default `data/vectors`) and need no server. Documents indexed in one store are not copied to another.
+Qdrant is the default vector store. To use FAISS or Chroma instead, run `uv sync --extra stores` and set `VECTOR_STORE=faiss` or `VECTOR_STORE=chroma`; both keep their files in `VECTOR_STORE_PATH` (default `data/vectors`) and need no server. Pinecone needs `uv sync --extra pinecone` and `VECTOR_STORE=pinecone`: either its local emulator (`docker compose --profile pinecone up -d`, `PINECONE_HOST=http://localhost:5080`, no account) or the cloud service (`PINECONE_API_KEY`, empty host). Documents indexed in one store are not copied to another.
 
 Keyword search uses Postgres full-text by default. For Elasticsearch BM25, run `uv sync --extra elasticsearch`, start it with `docker compose --profile elasticsearch up -d elasticsearch` and set `KEYWORD_SEARCH=elasticsearch`. New chunks are then added to Elasticsearch too; documents indexed before the switch are not copied over.
 
@@ -99,7 +99,7 @@ docker compose up -d postgres
 uv run python -m eval.run_eval                            # own set: retrieval + guard
 uv run python -m eval.run_eval --dataset wiki_eval.json   # harder set
 uv run python -m eval.run_eval --generate                 # also answer and judge 20 questions
-uv sync --extra stores && uv run python -m eval.compare_stores   # Qdrant vs FAISS vs Chroma
+uv sync --extra stores --extra pinecone && uv run python -m eval.compare_stores   # Qdrant vs FAISS vs Chroma vs Pinecone (emulator)
 uv sync --group ragas && uv run python -m eval.ragas_eval --judge-model qwen/qwen3.8-27b
 ```
 

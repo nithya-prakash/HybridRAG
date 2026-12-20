@@ -73,16 +73,20 @@ app a confident wrong answer is the worse mistake.
 ## Vector stores
 
 `python -m eval.compare_stores` indexes the same chunks with the same embeddings in Qdrant, FAISS
-(`IndexFlatIP`, exact) and Chroma (HNSW, cosine), then runs the retrieval evaluation on each.
+(`IndexFlatIP`, exact), Chroma (HNSW, cosine) and Pinecone (its local emulator,
+`ghcr.io/pinecone-io/pinecone-local`), then runs the retrieval evaluation on each.
 
-| Set (chunks) | Dense Recall@1 / MRR | Hybrid + rerank Recall@1 | Median dense search: Qdrant / FAISS / Chroma |
+| Set (chunks) | Dense Recall@1 / MRR | Hybrid + rerank Recall@1 | Median dense search: Qdrant / FAISS / Chroma / Pinecone |
 |---|---|---|---|
-| Own set (50) | 0.924 / 0.976 for all three | 0.929 for all three | 0.31 / 0.21 / 2.67 ms |
-| Wikipedia (416) | 0.483 / 0.719 for all three | 0.817 for all three | 0.60 / 0.11 / 1.31 ms |
+| Own set (50) | 0.924 / 0.976 for all four | 0.929 for all four | 0.23 / 0.16 / 1.32 / 1.55 ms |
+| Wikipedia (416) | 0.483 / 0.719 for all four | 0.817 for all four | 0.44 / 0.15 / 1.42 / 3.48 ms |
 
 The quality numbers match the rows above exactly. At a few hundred chunks every store finds the same
 neighbours, so the choice only matters for speed, persistence and running without a server. Times
 are one laptop run (Apple Silicon, in-process Qdrant) and include each client's own overhead.
+Pinecone's include an HTTP round trip to the emulator in Docker; the cloud service would add
+network latency, and it is eventually consistent, so the script waits until every chunk is
+searchable before it measures.
 
 ## Keyword search
 
