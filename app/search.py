@@ -1,4 +1,4 @@
-"""Hybrid search: dense (a vector store: Qdrant, FAISS or Chroma) and keyword (Postgres
+"""Hybrid search: dense (a vector store: Qdrant, FAISS, Chroma or Pinecone) and keyword (Postgres
 full-text or Elasticsearch) results are merged with Reciprocal Rank Fusion, then a
 cross-encoder reranks the merged list."""
 
@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.db import Chunk, Document
 from app.keyword_index import ElasticsearchIndex
-from app.vector_stores import ChromaStore, FaissStore, QdrantStore, VectorStore
+from app.vector_stores import ChromaStore, FaissStore, PineconeStore, QdrantStore, VectorStore
 
 
 @dataclass
@@ -57,6 +57,13 @@ def vector_store() -> VectorStore:
         return FaissStore(settings.vector_store_path, settings.embedding_dim)
     if settings.vector_store == "chroma":
         return ChromaStore(settings.vector_store_path, settings.qdrant_collection)
+    if settings.vector_store == "pinecone":
+        return PineconeStore(
+            settings.pinecone_api_key,
+            settings.pinecone_host,
+            settings.pinecone_index,
+            settings.embedding_dim,
+        )
     return QdrantStore(settings.qdrant_url, settings.qdrant_collection, settings.embedding_dim)
 
 

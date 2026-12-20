@@ -30,6 +30,16 @@ services:
     ports: ["9200:9200"]
     volumes: [elasticsearch_data:/usr/share/elasticsearch/data]
 
+  # Only for VECTOR_STORE=pinecone: Pinecone's local emulator, no account needed.
+  # docker compose --profile pinecone up -d
+  pinecone:
+    image: ghcr.io/pinecone-io/pinecone-local:v0.7.0
+    profiles: ["pinecone"]
+    environment:
+      PORT: 5080
+      PINECONE_HOST: localhost
+    ports: ["5080-5090:5080-5090"]
+
   api:
     build: .
     env_file:

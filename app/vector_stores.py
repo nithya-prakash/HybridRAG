@@ -1,13 +1,14 @@
-"""Three interchangeable stores for the dense half of hybrid search, chosen with the
-VECTOR_STORE setting: Qdrant (default), FAISS or Chroma. All three store the same
-normalised bge-small vectors and rank by cosine similarity, so the only differences
+"""Four interchangeable stores for the dense half of hybrid search, chosen with the
+VECTOR_STORE setting: Qdrant (default), FAISS, Chroma or Pinecone. All four store the
+same normalised bge-small vectors and rank by cosine similarity, so the only differences
 are how they search and how they keep the vectors.
 
 - Qdrant: a vector database server, or in-process with QDRANT_URL=":memory:".
 - FAISS: an exact inner-product index inside the API process, saved to a file.
 - Chroma: an embedded vector database with an approximate (HNSW) index, saved to a folder.
+- Pinecone: a managed cloud service, or its local emulator with no account.
 
-FAISS and Chroma need the optional packages: uv sync --extra stores
+FAISS and Chroma need `uv sync --extra stores`, Pinecone `uv sync --extra pinecone`.
 """
 
 import asyncio
@@ -174,3 +175,62 @@ class ChromaStore:
             self.collection.query, query_embeddings=[vector], n_results=min(top_k, count)
         )
         return [uuid.UUID(i) for i in result["ids"][0]]
+
+
+class PineconeStore:
+    """Pinecone runs as a cloud service (an API key) or as its local emulator
+    (PINECONE_HOST=http://localhost:5080, any key). Vector ids are
+    "<document id>#<chunk id>", so a document's chunks can be listed by prefix and
+    deleted. The cloud service is eventually consistent: a new chunk can take a few
+    seconds to show up in searches."""
+
+    def __init__(self, api_key: str, host: str, index_name: str, dim: int, index=None):
+        if index is None:
+            from pinecone import Pinecone, ServerlessSpec
+
+            client = Pinecone(api_key=api_key, host=host) if host else Pinecone(api_key=api_key)
+            if not client.has_index(index_name):
+                client.create_index(
+                    name=index_name,
+                    dimension=dim,
+                    metric="cosine",
+                    spec=ServerlessSpec(cloud="aws", region="us-east-1"),
+                )
+            index_host = client.describe_index(index_name).host
+            if host.startswith("http://"):  # the emulator speaks plain HTTP
+                index_host = "http://" + index_host
+            index = client.Index(host=index_host)
+        self.index = index
+
+    async def add(self, ids, document_ids, vectors):
+        records = [
+            (f"{d}#{i}", v, {"document_id": str(d)})
+            for i, d, v in zip(ids, document_ids, vectors, strict=True)
+        ]
+        await asyncio.to_thread(self.index.upsert, vectors=records, batch_size=100)
+
+    async def delete_document(self, document_id):
+        def delete():
+            for page in self.index.list(prefix=f"{document_id}#"):
+                self.index.delete(ids=page)
+
+        await asyncio.to_thread(delete)
+
+    async def search(self, vector, top_k):
+        result = await asyncio.to_thread(self.index.query, vector=vector, top_k=top_k)
+        return [uuid.UUID(match.id.split("#", 1)[1]) for match in result.matches]
+
+    async def wait_until_count(self, count: int, timeout_s: float = 60) -> None:
+        """Evaluation only: wait until every chunk is searchable."""
+        for _ in range(int(timeout_s * 2)):
+            stats = await asyncio.to_thread(self.index.describe_index_stats)
+            if stats.total_vector_count >= count:
+                return
+            await asyncio.sleep(0.5)
+        raise TimeoutError(f"Pinecone shows fewer than {count} vectors after {timeout_s} s")
+
+    async def clear(self) -> None:
+        """Evaluation only: start from an empty index."""
+        stats = await asyncio.to_thread(self.index.describe_index_stats)
+        if stats.total_vector_count:
+            await asyncio.to_thread(self.index.delete, delete_all=True)

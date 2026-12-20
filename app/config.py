@@ -14,8 +14,13 @@ class Settings(BaseSettings):
     # Store for the dense search. faiss and chroma run inside the API process and keep
     # their files in vector_store_path (":memory:" keeps nothing); they need
     # `uv sync --extra stores`.
-    vector_store: Literal["qdrant", "faiss", "chroma"] = "qdrant"
+    vector_store: Literal["qdrant", "faiss", "chroma", "pinecone"] = "qdrant"
     vector_store_path: str = "data/vectors"
+    # Pinecone (`uv sync --extra pinecone`): a cloud API key and an empty host, or the
+    # local emulator (`docker compose --profile pinecone up -d`) at http://localhost:5080.
+    pinecone_api_key: str = "pclocal"
+    pinecone_host: str = ""
+    pinecone_index: str = "chunks"
     # Keyword half of the search: Postgres full-text (default) or Elasticsearch BM25,
     # which needs `uv sync --extra elasticsearch` and the compose profile of that name.
     keyword_search: Literal["postgres", "elasticsearch"] = "postgres"
