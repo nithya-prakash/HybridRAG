@@ -11,6 +11,14 @@ class Settings(BaseSettings):
     # A server URL, or ":memory:" for an in-process Qdrant (tests and evaluation).
     qdrant_url: str = "http://localhost:6333"
     qdrant_collection: str = "chunks"
+    # Sign-in. AUTH=none keeps the API open. AUTH=supabase needs a Supabase access token
+    # on every request; the user's department and admin role come from its app_metadata.
+    # Tokens are checked against SUPABASE_URL's public keys, or an older project's
+    # HS256 secret (SUPABASE_JWT_SECRET).
+    auth: Literal["none", "supabase"] = "none"
+    supabase_url: str = ""
+    supabase_jwt_secret: str = ""
+
     # Store for the dense search. faiss and chroma run inside the API process and keep
     # their files in vector_store_path (":memory:" keeps nothing); they need
     # `uv sync --extra stores`.
