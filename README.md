@@ -23,7 +23,8 @@ Retrieval and guard numbers were re-run twice on 2026-12-07 on this version with
 | Elasticsearch BM25 instead of Postgres full-text for the keyword search (`KEYWORD_SEARCH`) | Keyword Recall@1 on the own set 0.79–0.80 → 0.909, on the Wikipedia set 0.52–0.55 → 0.717. Hybrid + rerank is unchanged (0.929 and 0.817): the reranker already fixes Postgres's weaker order. Median keyword search on the Wikipedia set: Postgres 14–15 ms, Elasticsearch 4–5 ms |
 | Departments: Supabase sign-in and Postgres row-level security (`AUTH=supabase`) | 0 chunks from hidden documents retrieved, for 3 restricted users over 99 questions each. Recall@1 on the questions each may see 0.93–0.99 (admin 0.929); the guard declined 76 of 90 questions about documents the user can't see |
 | Answers scored with RAGAS: Groq `gpt-oss-120b` answers, `qwen3.8-27b` judges | faithfulness 0.96 and answer relevancy 0.92 on the 13 answerable questions it answered; the guard declined 3 answerable questions, 1 score failed on a rate limit |
-| Tests | 49, ruff clean |
+| MCP server in TypeScript (`mcp/`), against the real API with sign-in on | An HR user and a security user asked the same 3 questions through MCP: each answered from shared documents and their own department, and declined the other department's question. 0 sources from another department; no token gives a sign-in error |
+| Tests | 49 Python (ruff clean), 25 TypeScript for the MCP server |
 
 The store, keyword-search, department and RAGAS rows come from `eval/compare_stores.py`, `eval/compare_keyword.py`, `eval/access_eval.py` and `eval/ragas_eval.py`. The stores agree because the corpus is small: FAISS here is exact search, and Chroma's approximate index finds the same neighbours at this size. Pinecone ran in its local emulator, so its time is a local HTTP round trip, not the cloud service. RAGAS uses a different model as the judge, so unlike the rows below the answering model does not grade itself.
 
@@ -59,6 +60,7 @@ flowchart LR
 | [app/api.py](app/api.py) | Upload, list and delete documents; `POST /ask` streams server-sent events |
 | [app/auth.py](app/auth.py) | Optional Supabase sign-in: checks the access token, reads the department and admin role |
 | [app/db.py](app/db.py) | Tables, and the row-level security policies that keep departments apart |
+| [mcp/](mcp/README.md) | A TypeScript MCP server: `ask_documents` and `list_documents`, read-only, with the user's own token |
 | [app/static/index.html](app/static/index.html) | The web page at `/`: upload documents, ask, read the streamed answer and its sources (plain HTML and JavaScript) |
 | [eval/run_eval.py](eval/run_eval.py) | Retrieval ablation, guard confusion matrix, optional answer judging |
 | [eval/compare_stores.py](eval/compare_stores.py), [eval/compare_keyword.py](eval/compare_keyword.py), [eval/ragas_eval.py](eval/ragas_eval.py) | Retrieval and search time per vector store and per keyword search; RAGAS faithfulness and answer relevancy |
@@ -115,6 +117,7 @@ The evaluation uses its own database (`rag_eval`) and an in-memory Qdrant, so it
 
 ## Also in this repo
 
+- [mcp](mcp/README.md): an MCP server in TypeScript, so an MCP client can ask questions and list documents. It passes the user's token on, so row-level security still decides what they see. Local only (stdio).
 - [automation/n8n](automation/n8n): an n8n workflow that downloads a file from a URL and uploads it to the API. Not yet run against this version.
 - [infra/terraform](infra/terraform): one EC2 instance on AWS with an IAM role, SSM for secrets and a budget alert. Never applied; CI runs `terraform validate`.
 
