@@ -1,0 +1,9 @@
+{
+  "imports": {
+    "@supabase/supabase-js": "jsr:@supabase/supabase-js@2.121.0",
+    "@std/assert": "jsr:@std/assert@1.0.19"
+  },
+  "fmt": {
+    "lineWidth": 110
+  }
+}
