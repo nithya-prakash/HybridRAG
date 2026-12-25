@@ -40,6 +40,16 @@ services:
       PINECONE_HOST: localhost
     ports: ["5080-5090:5080-5090"]
 
+  # Only for TRACING=phoenix: Arize Phoenix's trace UI and OTLP endpoint on :6006.
+  # docker compose --profile phoenix up -d. Traces live in the container (SQLite) until
+  # it is removed. Sign-in is off, so the port is published on this machine only.
+  phoenix:
+    image: arizephoenix/phoenix:version-23.3.0-nonroot
+    profiles: ["phoenix"]
+    ports: ["127.0.0.1:6006:6006"]
+    environment:
+      PHOENIX_ENABLE_AUTH: "false"
+
   api:
     build: .
     env_file:

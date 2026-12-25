@@ -57,6 +57,15 @@ class Settings(BaseSettings):
     # Chosen with a threshold sweep on the labeled set (eval/RESULTS.md).
     min_rerank_score: float = -0.6
 
+    # Tracing to Arize Phoenix (`uv sync --extra tracing`, `docker compose --profile phoenix
+    # up -d`). Traces hold questions, answers and chunk text from every department, so
+    # Phoenix must only be readable by people allowed to see all documents.
+    tracing: Literal["none", "phoenix"] = "none"
+    phoenix_endpoint: str = "http://localhost:6006/v1/traces"
+    phoenix_project: str = "hybridrag"
+    # Only for a Phoenix with sign-in (shared or Phoenix Cloud): a system API key.
+    phoenix_api_key: str = ""
+
 
 @lru_cache
 def get_settings() -> Settings:

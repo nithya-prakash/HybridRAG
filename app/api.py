@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import search
+from app import search, tracing
 from app.answer import Answer, answer_stream
 from app.auth import Caller, current_caller
 from app.config import get_settings
@@ -22,8 +22,10 @@ from app.parsing import SUPPORTED_TYPES, ParsingError
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    tracing.setup()
     await create_tables()
     yield
+    tracing.shutdown()
 
 
 app = FastAPI(title="HybridRAG", lifespan=lifespan)

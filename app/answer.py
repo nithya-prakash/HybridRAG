@@ -8,6 +8,7 @@ from functools import lru_cache
 from openai import AsyncOpenAI
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import tracing
 from app.config import get_settings
 from app.search import SearchHit, hybrid_search
 
@@ -133,15 +134,34 @@ async def stream_tokens(messages: list[dict]) -> AsyncIterator[str]:
 
 async def answer_stream(db: AsyncSession, question: str) -> AsyncIterator[str | Answer]:
     """Yields text pieces as the model writes them, then the finished Answer."""
-    hits = await hybrid_search(db, question)
-    if should_decline(hits):
-        yield DECLINE_MESSAGE
-        yield Answer(DECLINE_MESSAGE, declined=True)
-        return
-    parts = []
-    async for token in stream_tokens(build_messages(question, hits)):
-        parts.append(token)
-        yield token
-    text = "".join(parts)
-    declined = text.strip() == DECLINE_MESSAGE
-    yield Answer(text, declined, extract_citations(text, hits))
+    with tracing.span("answer", "CHAIN", {tracing.INPUT_VALUE: question}) as span:
+        hits = await hybrid_search(db, question)
+        if should_decline(hits):
+            tracing.set_attributes(
+                span,
+                {
+                    tracing.OUTPUT_VALUE: DECLINE_MESSAGE,
+                    "hybridrag.declined": True,
+                    "hybridrag.llm_called": False,
+                },
+            )
+            yield DECLINE_MESSAGE
+            yield Answer(DECLINE_MESSAGE, declined=True)
+            return
+        parts = []
+        async for token in stream_tokens(build_messages(question, hits)):
+            parts.append(token)
+            yield token
+        text = "".join(parts)
+        declined = text.strip() == DECLINE_MESSAGE
+        citations = extract_citations(text, hits)
+        tracing.set_attributes(
+            span,
+            {
+                tracing.OUTPUT_VALUE: text,
+                "hybridrag.declined": declined,
+                "hybridrag.llm_called": True,
+                "hybridrag.citations": len(citations),
+            },
+        )
+        yield Answer(text, declined, citations)

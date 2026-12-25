@@ -10,6 +10,7 @@ from functools import lru_cache
 from sqlalchemy import Text, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import tracing
 from app.config import get_settings
 from app.db import Chunk, Document
 from app.keyword_index import ElasticsearchIndex
@@ -126,6 +127,20 @@ def reciprocal_rank_fusion(ranked_lists: list[list], k: int) -> list:
 async def rerank(db: AsyncSession, query: str, chunk_ids: list[uuid.UUID]) -> list[SearchHit]:
     if not chunk_ids:
         return []
+    settings = get_settings()
+    with tracing.span(
+        "rerank",
+        "RERANKER",
+        {tracing.RERANKER_QUERY: query, tracing.RERANKER_MODEL_NAME: settings.rerank_model},
+    ) as span:
+        hits = await _rerank(db, query, chunk_ids)
+        tracing.set_attributes(span, {tracing.RERANKER_TOP_K: settings.answer_top_k})
+        tracing.set_document_ids(span, tracing.RERANKER_INPUT_DOCUMENTS, chunk_ids)  # fused order
+        tracing.set_documents(span, tracing.RERANKER_OUTPUT_DOCUMENTS, hits)
+        return hits
+
+
+async def _rerank(db: AsyncSession, query: str, chunk_ids: list[uuid.UUID]) -> list[SearchHit]:
     rows = await db.execute(
         select(Chunk, Document.filename)
         .join(Document, Document.id == Chunk.document_id)
@@ -145,9 +160,19 @@ async def rerank(db: AsyncSession, query: str, chunk_ids: list[uuid.UUID]) -> li
 
 async def hybrid_search(db: AsyncSession, query: str, top_k: int | None = None) -> list[SearchHit]:
     settings = get_settings()
-    query_vector = (await asyncio.to_thread(embed_texts, [query]))[0]
-    dense = await dense_search(query_vector, settings.candidates_per_search)
-    keyword = await keyword_search(db, query, settings.candidates_per_search)
-    fused = reciprocal_rank_fusion([dense, keyword], k=settings.rrf_k)
-    hits = await rerank(db, query, fused)
-    return hits[: top_k or settings.answer_top_k]
+    with tracing.span("hybrid_search", "RETRIEVER", {tracing.INPUT_VALUE: query}) as span:
+        query_vector = (await asyncio.to_thread(embed_texts, [query]))[0]
+        dense = await dense_search(query_vector, settings.candidates_per_search)
+        keyword = await keyword_search(db, query, settings.candidates_per_search)
+        fused = reciprocal_rank_fusion([dense, keyword], k=settings.rrf_k)
+        hits = (await rerank(db, query, fused))[: top_k or settings.answer_top_k]
+        tracing.set_attributes(
+            span,
+            {
+                "hybridrag.dense_candidates": len(dense),
+                "hybridrag.keyword_candidates": len(keyword),
+                "hybridrag.fused_candidates": len(fused),
+            },
+        )
+        tracing.set_documents(span, tracing.RETRIEVAL_DOCUMENTS, hits)
+        return hits

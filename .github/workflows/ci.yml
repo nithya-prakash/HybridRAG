@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v3
-      - run: uv sync --frozen --extra stores
+      - run: uv sync --frozen --extra stores --extra tracing
       - run: uv run ruff check . && uv run ruff format --check .
       - run: uv run pytest -q
 
