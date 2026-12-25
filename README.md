@@ -24,7 +24,9 @@ Retrieval and guard numbers were re-run twice on 2026-12-07 on this version with
 | Departments: Supabase sign-in and Postgres row-level security (`AUTH=supabase`) | 0 chunks from hidden documents retrieved, for 3 restricted users over 99 questions each. Recall@1 on the questions each may see 0.93–0.99 (admin 0.929); the guard declined 76 of 90 questions about documents the user can't see |
 | Answers scored with RAGAS: Groq `gpt-oss-120b` answers, `qwen3.8-27b` judges | faithfulness 0.96 and answer relevancy 0.92 on the 13 answerable questions it answered; the guard declined 3 answerable questions, 1 score failed on a rate limit |
 | MCP server in TypeScript (`mcp/`), against the real API with sign-in on | An HR user and a security user asked the same 3 questions through MCP: each answered from shared documents and their own department, and declined the other department's question. 0 sources from another department; no token gives a sign-in error |
-| Tests | 49 Python (ruff clean), 25 TypeScript for the MCP server |
+| Tracing with Arize Phoenix (`TRACING=phoenix`), 5 questions against the real API and Groq | 5 of 5 traces match the API's answers: each is one trace with `answer` → `hybrid_search` → `rerank`, plus the LLM call with its token count (1,166–2,004 tokens); the declined question has no LLM step; every cited document is among the traced chunks |
+| Supabase Edge Function `set-department` (TypeScript, Deno), against a local Supabase and the API with sign-in on | 17 of 17 checks: no token 401, non-admin 403, a smuggled `role` field 400, unknown user 404; after an admin set a user to `hr`, that user's next token carried it and HybridRAG showed them the HR document their old token could not see; removing it hid the document again |
+| Tests | 53 Python (ruff clean), 25 TypeScript for the MCP server, 6 Deno for the Edge Function |
 
 The store, keyword-search, department and RAGAS rows come from `eval/compare_stores.py`, `eval/compare_keyword.py`, `eval/access_eval.py` and `eval/ragas_eval.py`. The stores agree because the corpus is small: FAISS here is exact search, and Chroma's approximate index finds the same neighbours at this size. Pinecone ran in its local emulator, so its time is a local HTTP round trip, not the cloud service. RAGAS uses a different model as the judge, so unlike the rows below the answering model does not grade itself.
 
@@ -59,7 +61,9 @@ flowchart LR
 | [app/answer.py](app/answer.py) | The guard, the prompt, streaming from the LLM, citation parsing |
 | [app/api.py](app/api.py) | Upload, list and delete documents; `POST /ask` streams server-sent events |
 | [app/auth.py](app/auth.py) | Optional Supabase sign-in: checks the access token, reads the department and admin role |
+| [app/tracing.py](app/tracing.py) | Optional tracing to Arize Phoenix with OpenInference spans for retrieval, reranking and the answer |
 | [app/db.py](app/db.py) | Tables, and the row-level security policies that keep departments apart |
+| [supabase/functions/set-department](supabase/functions/set-department/handler.ts) | Edge Function: an admin sets or removes a user's department in their `app_metadata`, the only place HybridRAG reads it from |
 | [mcp/](mcp/README.md) | A TypeScript MCP server: `ask_documents` and `list_documents`, read-only, with the user's own token |
 | [app/static/index.html](app/static/index.html) | The web page at `/`: upload documents, ask, read the streamed answer and its sources (plain HTML and JavaScript) |
 | [eval/run_eval.py](eval/run_eval.py) | Retrieval ablation, guard confusion matrix, optional answer judging |
@@ -89,7 +93,11 @@ Qdrant is the default vector store. To use FAISS or Chroma instead, run `uv sync
 
 Keyword search uses Postgres full-text by default. For Elasticsearch BM25, run `uv sync --extra elasticsearch`, start it with `docker compose --profile elasticsearch up -d elasticsearch` and set `KEYWORD_SEARCH=elasticsearch`. New chunks are then added to Elasticsearch too; documents indexed before the switch are not copied over.
 
-**Departments (optional).** With `AUTH=supabase`, every request needs a Supabase access token (`Authorization: Bearer ...`). Set `SUPABASE_URL` to the project URL; tokens are checked against its public keys (older projects can set `SUPABASE_JWT_SECRET` instead). A user's department and admin role come from their `app_metadata`, which only a project admin can change, for example `{"department": "hr"}` or `{"role": "admin"}`. Users see the documents of their own department and those without one, and add documents to their own department; admins see everything and choose the department with `POST /documents?department=hr`. So far this is tested on the local Postgres with tokens signed in the tests, not yet against a live Supabase project. The web page at `/` does not sign in yet, so with `AUTH=supabase` use the API.
+**Departments (optional).** With `AUTH=supabase`, every request needs a Supabase access token (`Authorization: Bearer ...`). Set `SUPABASE_URL` to the project URL; tokens are checked against its public keys (older projects can set `SUPABASE_JWT_SECRET` instead). A user's department and admin role come from their `app_metadata`, which only a project admin can change, for example `{"department": "hr"}` or `{"role": "admin"}`. Users see the documents of their own department and those without one, and add documents to their own department; admins see everything and choose the department with `POST /documents?department=hr`. This is tested on the local Postgres with tokens signed in the tests, and end to end against a local Supabase (`supabase start`), not yet against a hosted Supabase project.
+
+To give someone a department, an admin calls the Edge Function `set-department` with their own access token: `POST /functions/v1/set-department` with `{"user_id": "...", "department": "hr"}` (`null` removes it). Changing `app_metadata` needs the service-role key, which the function gets from Supabase and never hands out. It only accepts admins and only changes the department, never the role; names are 1–64 characters `a-z`, `0-9`, `_` and `-`. Run it locally with `supabase start`; deploy it with `supabase functions deploy set-department`. The web page at `/` does not sign in yet, so with `AUTH=supabase` use the API.
+
+**Tracing (optional).** Run `uv sync --extra tracing`, start Phoenix with `docker compose --profile phoenix up -d phoenix` and set `TRACING=phoenix`. Each question then shows up at http://localhost:6006 as one trace: the retrieved chunks with their reranker scores, the prompt, the answer, token counts and the time of each step. The OpenAI client is instrumented by OpenInference, so this works for every LLM the API can use. For a Phoenix with sign-in, set `PHOENIX_ENDPOINT` and `PHOENIX_API_KEY`.
 
 `docker compose up --build` runs the API in Docker too, still using Ollama on the host. API docs are at http://localhost:8000/docs.
 
@@ -127,6 +135,8 @@ The evaluation uses its own database (`rag_eval`) and an in-memory Qdrant, so it
 - Both question sets are small and written by me, so they are not independent.
 - Sign-in is off by default (`AUTH=none`): then anyone who can reach the API can read and delete every document. The web page does not support sign-in yet.
 - Answers from a local model on CPU take tens of seconds.
+- A department change reaches the user with their next token. A token issued before keeps the old department until it expires (1 hour by default), so removing someone's department does not cut off access at once. The Edge Function has not been deployed to a hosted project.
+- Traces contain questions, answers and chunk text from every department, and Phoenix knows nothing about departments. The compose file publishes Phoenix without sign-in on this machine only; anywhere else it needs sign-in and readers allowed to see all documents. The overhead of tracing was not measured.
 
 ## Project history
 
