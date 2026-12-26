@@ -1,5 +1,7 @@
 # HybridRAG
 
+**Why it exists:** Staff lose time searching internal documents, and a chatbot that makes things up or shows one department's files to another can't be used at work. HybridRAG answers only from the documents, shows its sources, says when it doesn't know, and keeps each department's documents apart.
+
 Question answering over your own documents. Hybrid search (dense vectors plus Postgres full-text or Elasticsearch) finds candidate passages, a cross-encoder reranks them, and the answer cites the passages it used. When even the best passage scores low, the app declines instead of asking the LLM.
 
 [![CI](https://github.com/nithya-prakash/HybridRAG/actions/workflows/ci.yml/badge.svg)](https://github.com/nithya-prakash/HybridRAG/actions/workflows/ci.yml) ![Python 3.12](https://img.shields.io/badge/python-3.12-blue) ![License MIT](https://img.shields.io/badge/license-MIT-green)
