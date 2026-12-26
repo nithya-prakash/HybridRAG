@@ -8,7 +8,7 @@ from functools import lru_cache
 from openai import AsyncOpenAI
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import tracing
+from app import guardrails, tracing
 from app.config import get_settings
 from app.search import SearchHit, hybrid_search
 
@@ -71,6 +71,7 @@ class Answer:
     text: str
     declined: bool
     citations: list[Citation] = field(default_factory=list)
+    guardrails: list[str] = field(default_factory=list)  # what the guardrails changed, if anything
 
 
 @lru_cache
@@ -99,6 +100,12 @@ def build_messages(question: str, hits: list[SearchHit]) -> list[dict]:
         {"role": "system", "content": f"Context:\n\n{format_context(hits)}"},
         {"role": "user", "content": question},
     ]
+
+
+def guarded_messages(question: str, hits: list[SearchHit]) -> list[dict]:
+    messages = build_messages(question, hits)
+    messages.insert(1, {"role": "system", "content": guardrails.GUARD_PROMPT})
+    return messages
 
 
 def extract_citations(text: str, hits: list[SearchHit]) -> list[Citation]:
@@ -136,6 +143,12 @@ async def answer_stream(db: AsyncSession, question: str) -> AsyncIterator[str | 
     """Yields text pieces as the model writes them, then the finished Answer."""
     with tracing.span("answer", "CHAIN", {tracing.INPUT_VALUE: question}) as span:
         hits = await hybrid_search(db, question)
+        guarded = get_settings().guardrails
+        actions = []
+        if guarded:
+            screened = guardrails.screen_hits(hits)
+            hits = screened.kept
+            actions += ["injection_removed"] * screened.dropped
         if should_decline(hits):
             tracing.set_attributes(
                 span,
@@ -143,16 +156,23 @@ async def answer_stream(db: AsyncSession, question: str) -> AsyncIterator[str | 
                     tracing.OUTPUT_VALUE: DECLINE_MESSAGE,
                     "hybridrag.declined": True,
                     "hybridrag.llm_called": False,
+                    "hybridrag.guardrails": ",".join(actions),
                 },
             )
             yield DECLINE_MESSAGE
-            yield Answer(DECLINE_MESSAGE, declined=True)
+            yield Answer(DECLINE_MESSAGE, declined=True, guardrails=actions)
             return
+        messages = guarded_messages(question, hits) if guarded else build_messages(question, hits)
         parts = []
-        async for token in stream_tokens(build_messages(question, hits)):
+        async for token in stream_tokens(messages):
             parts.append(token)
             yield token
         text = "".join(parts)
+        if guarded:
+            checked = guardrails.sanitize_answer(
+                text, hits, [SYSTEM_PROMPT, guardrails.GUARD_PROMPT], DECLINE_MESSAGE
+            )
+            text, actions = checked.text, actions + checked.actions
         declined = text.strip() == DECLINE_MESSAGE
         citations = extract_citations(text, hits)
         tracing.set_attributes(
@@ -162,6 +182,7 @@ async def answer_stream(db: AsyncSession, question: str) -> AsyncIterator[str | 
                 "hybridrag.declined": declined,
                 "hybridrag.llm_called": True,
                 "hybridrag.citations": len(citations),
+                "hybridrag.guardrails": ",".join(actions),
             },
         )
-        yield Answer(text, declined, citations)
+        yield Answer(text, declined, citations, actions)

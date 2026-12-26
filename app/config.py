@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     # Decline without calling the LLM when the best reranked passage scores below this.
     # Chosen with a threshold sweep on the labeled set (eval/RESULTS.md).
     min_rerank_score: float = -0.6
+    # Prompt-injection guardrails (app/guardrails.py); off only to measure what they change.
+    guardrails: bool = True
 
     # Tracing to Arize Phoenix (`uv sync --extra tracing`, `docker compose --profile phoenix
     # up -d`). Traces hold questions, answers and chunk text from every department, so

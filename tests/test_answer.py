@@ -50,7 +50,7 @@ async def test_answer_streams_tokens_and_returns_citations(db, monkeypatch):
     seen = {}
 
     async def fake_stream(messages):
-        seen["context"] = messages[1]["content"]
+        seen["context"] = messages[-2]["content"]  # the excerpts sit just before the question
         for token in ["Passwords need ", "14 characters ", "[1]."]:
             yield token
 

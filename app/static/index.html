@@ -141,7 +141,7 @@ function withMarkers(text) {
 }
 
 function finish(answer, text, result) {
-  if (!text.textContent) text.textContent = result.text;
+  text.textContent = result.text; // the checked text: the guardrails may have removed a link
   if (result.declined) {
     answer.classList.add("declined");
     answer.append(el("div", "source", "No passage scored high enough, so the model was not asked."));
