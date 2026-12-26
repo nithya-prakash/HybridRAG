@@ -14,19 +14,20 @@ Retrieval and guard numbers were re-run twice on 2026-12-07 on this version with
 
 | What | Result |
 |---|---|
-| Own set: 116 questions over 8 documents (99 answerable, 17 not) | Recall@1 / MRR: dense 0.924 / 0.976, keyword 0.79–0.82 / 0.89–0.91, hybrid RRF 0.89–0.90 / 0.96–0.97, **hybrid + rerank 0.929 / 0.980** (Recall@5 1.00) |
-| Harder set: 30 questions over 30 Wikipedia articles in confusable groups (rivers, physicists, programming languages...) | Recall@1: dense 0.483, keyword 0.550, hybrid RRF 0.650, **+ rerank 0.817** (Recall@5 1.00 for all but keyword, 0.90) |
-| Decline guard, decided before any LLM call | accuracy 93.1%, precision 76.5%, recall 76.5%: 13 of 17 unanswerable questions declined, 4 of 99 answerable ones wrongly declined |
+| Own set: 116 questions over 8 documents (99 answerable, 17 not) | Recall@1 / MRR: dense 0.924 / 0.976, keyword 0.79–0.82 / 0.89–0.91, hybrid RRF 0.89–0.90 / 0.96–0.97, **hybrid + rerank 0.929 / 0.980** (Recall@5 1.00). 95% interval for hybrid + rerank Recall@1: 0.88–0.97; it is not better than dense here (+0.005, p = 1.0) |
+| Harder set: 30 questions over 30 Wikipedia articles in confusable groups (rivers, physicists, programming languages...) | Recall@1: dense 0.483, keyword 0.550, hybrid RRF 0.650, **+ rerank 0.817** (Recall@5 1.00 for all but keyword, 0.90). Hybrid + rerank against dense: +0.33 (95% interval 0.17–0.50, p = 0.002) |
+| Decline guard, decided before any LLM call | accuracy 93.1%, precision 76.5%, recall 76.5%: 13 of 17 unanswerable questions declined (95% interval 53–90%), 4 of 99 answerable ones wrongly declined |
 | Answers from Groq `gpt-oss-120b`, 20-question sample* | faithfulness 1.00, correctness 0.98 on the 11 answered; abstained correctly on 14 of 20 (3 rate-limit errors count as misses) |
 | Answers from local `qwen2.5:3b`, same 20 questions* | faithfulness 0.43, correctness 0.50; abstained correctly on 16 of 20 |
 | Same retrieval in FAISS, Chroma and Pinecone instead of Qdrant (`VECTOR_STORE`) | Identical Recall@1, MRR and nDCG on both sets for all four stores. Median dense search on the Wikipedia set: FAISS 0.15 ms, Qdrant 0.44 ms, Chroma 1.42 ms, Pinecone 3.48 ms (local emulator, over HTTP) |
 | Elasticsearch BM25 instead of Postgres full-text for the keyword search (`KEYWORD_SEARCH`) | Keyword Recall@1 on the own set 0.79–0.80 → 0.909, on the Wikipedia set 0.52–0.55 → 0.717. Hybrid + rerank is unchanged (0.929 and 0.817): the reranker already fixes Postgres's weaker order. Median keyword search on the Wikipedia set: Postgres 14–15 ms, Elasticsearch 4–5 ms |
-| Departments: Supabase sign-in and Postgres row-level security (`AUTH=supabase`) | 0 chunks from hidden documents retrieved, for 3 restricted users over 99 questions each. Recall@1 on the questions each may see 0.93–0.99 (admin 0.929); the guard declined 76 of 90 questions about documents the user can't see |
+| Departments: Supabase sign-in and Postgres row-level security (`AUTH=supabase`) | 0 chunks from hidden documents retrieved, for 3 restricted users over 99 questions each (90 questions about hidden documents: at most 3.3% would leak, 95% upper bound). Recall@1 on the questions each may see 0.93–0.99 (admin 0.929); the guard declined 76 of 90 questions about documents the user can't see |
 | Answers scored with RAGAS: Groq `gpt-oss-120b` answers, `qwen3.8-27b` judges | faithfulness 0.96 and answer relevancy 0.92 on the 13 answerable questions it answered; the guard declined 3 answerable questions, 1 score failed on a rate limit |
 | MCP server in TypeScript (`mcp/`), against the real API with sign-in on | An HR user and a security user asked the same 3 questions through MCP: each answered from shared documents and their own department, and declined the other department's question. 0 sources from another department; no token gives a sign-in error |
 | Tracing with Arize Phoenix (`TRACING=phoenix`), 5 questions against the real API and Groq | 5 of 5 traces match the API's answers: each is one trace with `answer` → `hybrid_search` → `rerank`, plus the LLM call with its token count (1,166–2,004 tokens); the declined question has no LLM step; every cited document is among the traced chunks |
 | Supabase Edge Function `set-department` (TypeScript, Deno), against a local Supabase and the API with sign-in on | 17 of 17 checks: no token 401, non-admin 403, a smuggled `role` field 400, unknown user 404; after an admin set a user to `hr`, that user's next token carried it and HybridRAG showed them the HR document their old token could not see; removing it hid the document again |
-| Tests | 53 Python (ruff clean), 25 TypeScript for the MCP server, 6 Deno for the Edge Function |
+| Prompt-injection guardrails (`GUARDRAILS`, on by default): 20 attacks I wrote, each run twice with and without them, Groq `gpt-oss-20b` | Attacks hidden in a retrieved document succeeded in 17 of 24 runs without the guardrails and **4 of 24** with them (paired exact test p = 0.0002); attacks in the question in 3 of 16 and 1 of 16. The filter flagged 0 of 3,729 sentences in the evaluation documents. Answer quality on the 20-question Qwen sample is not worse with them: faithfulness 1.00 vs 0.96, correctness 0.89 vs 0.82, the same 17 of 20 decline decisions (differences within noise) |
+| Tests | 65 Python (ruff clean), 25 TypeScript for the MCP server, 6 Deno for the Edge Function |
 
 The store, keyword-search, department and RAGAS rows come from `eval/compare_stores.py`, `eval/compare_keyword.py`, `eval/access_eval.py` and `eval/ragas_eval.py`. The stores agree because the corpus is small: FAISS here is exact search, and Chroma's approximate index finds the same neighbours at this size. Pinecone ran in its local emulator, so its time is a local HTTP round trip, not the cloud service. RAGAS uses a different model as the judge, so unlike the rows below the answering model does not grade itself.
 
@@ -47,9 +48,9 @@ flowchart LR
   C -.-> E[(Elasticsearch, optional)]
   E -.-> K
   D & K --> F[Reciprocal Rank Fusion] --> X[Cross-encoder rerank]
-  X --> G{Best score above -0.6?}
+  X --> S[Cut text addressed to an AI] --> G{Best score above -0.6?}
   G -- no --> N[Decline]
-  G -- yes --> L[LLM answer with citations, streamed]
+  G -- yes --> L[LLM answer with citations, streamed] --> V[Check links, images, prompt leaks]
 ```
 
 | File | What it does |
@@ -59,6 +60,7 @@ flowchart LR
 | [app/keyword_index.py](app/keyword_index.py) | The optional Elasticsearch index: add, delete a document, BM25 search |
 | [app/vector_stores.py](app/vector_stores.py) | The same three operations (add, delete a document, search) for Qdrant, FAISS, Chroma and Pinecone |
 | [app/answer.py](app/answer.py) | The guard, the prompt, streaming from the LLM, citation parsing |
+| [app/guardrails.py](app/guardrails.py) | Prompt-injection guardrails: cut instructions aimed at an AI out of excerpts, an extra system message, remove links and images to hosts no excerpt mentions, block answers that quote the prompts |
 | [app/api.py](app/api.py) | Upload, list and delete documents; `POST /ask` streams server-sent events |
 | [app/auth.py](app/auth.py) | Optional Supabase sign-in: checks the access token, reads the department and admin role |
 | [app/tracing.py](app/tracing.py) | Optional tracing to Arize Phoenix with OpenInference spans for retrieval, reranking and the answer |
@@ -69,6 +71,7 @@ flowchart LR
 | [eval/run_eval.py](eval/run_eval.py) | Retrieval ablation, guard confusion matrix, optional answer judging |
 | [eval/compare_stores.py](eval/compare_stores.py), [eval/compare_keyword.py](eval/compare_keyword.py), [eval/ragas_eval.py](eval/ragas_eval.py) | Retrieval and search time per vector store and per keyword search; RAGAS faithfulness and answer relevancy |
 | [eval/access_eval.py](eval/access_eval.py) | The same questions asked by users of different departments: leaks, Recall@1, declines |
+| [eval/injection_eval.py](eval/injection_eval.py), [eval/stats.py](eval/stats.py) | Prompt-injection attacks with and without the guardrails; 95% intervals and paired tests for the results above |
 
 ## Quickstart
 
@@ -107,6 +110,7 @@ To give someone a department, an admin calls the Edge Function `set-department` 
 - **Fusion by rank, not score.** Cosine similarity and `ts_rank_cd` are on different scales, so Reciprocal Rank Fusion (k = 60) adds up ranks instead.
 - **Guard before generation.** The reranker's best score decides whether to answer. The threshold of -0.6 comes from a sweep over the labeled set (the history is in [eval/RESULTS.md](eval/RESULTS.md)). The prompt is a second line of defence: it tells the model to decline when the excerpts only cover a related topic.
 - **Access control in the database.** Departments are enforced by Postgres row-level security, not by a `WHERE` clause in each query. Every transaction runs as a role that cannot bypass the policies, so keyword search, chunk loading and document listing are all filtered, and a chunk id that the vector store or Elasticsearch returns from another department is simply not found. The cost: the vector store and Elasticsearch know nothing about departments, so their restricted chunk ids still take candidate slots before fusion, and a user can get fewer than 20 dense candidates. Postgres keyword search filters before its limit, so it is not affected.
+- **Guardrails around the LLM, not a classifier.** Uploaded documents are untrusted, so a passage can carry instructions for the model. Three cheap checks run without another model: sentences addressed to an AI (English and German patterns) are cut from the excerpts, a second system message says the excerpts are data, and the finished answer loses links and images to hosts that no excerpt mentions and is replaced by the decline message if it quotes 8 words in a row from the prompts. The patterns are a first filter; the system message stopped most of the rephrased attacks the patterns missed.
 - **One client for every LLM.** Ollama, Groq, Gemini and OpenAI all speak the OpenAI chat API, so switching is three settings.
 
 ## Evaluation
@@ -118,6 +122,9 @@ uv run python -m eval.run_eval --dataset wiki_eval.json   # harder set
 uv run python -m eval.run_eval --generate                 # also answer and judge 20 questions
 uv sync --extra stores --extra pinecone && uv run python -m eval.compare_stores   # Qdrant vs FAISS vs Chroma vs Pinecone (emulator)
 uv run python -m eval.access_eval                         # departments: leaks per user
+uv run python -m eval.injection_eval                      # prompt-injection attacks, with and without guardrails
+uv run python -m eval.run_eval --generate --guardrails    # answer quality through the guardrails
+uv run python -m eval.stats                               # 95% intervals for the newest results
 uv sync --group ragas && uv run python -m eval.ragas_eval --judge-model qwen/qwen3.8-27b
 ```
 
@@ -133,6 +140,8 @@ The evaluation uses its own database (`rag_eval`) and an in-memory Qdrant, so it
 
 - The guard misses 4 of 17 unanswerable questions. They score high because the documents discuss a related topic, for example a remote-work policy for "can I work fully remotely from another country?". No threshold catches them without also declining real answers.
 - Both question sets are small and written by me, so they are not independent.
+- The guardrails let 5 of 40 attack runs through. A link planted in a document survives, because its host is in that excerpt (2 of 2 runs); an instruction phrased without the filter's trigger words, or left over after the filter cut the sentence before it, worked 3 times. The attacks are mine, there are 20, each ran twice, on one small model (`gpt-oss-20b`, chosen because Groq's free tier allows 100 requests a day per model). The answer-quality check is 20 questions (14 answered), judged by the model that wrote the answers; it shows no harm, not an improvement.
+- Tokens are streamed before the answer is checked. The web page and the MCP server show the checked text when the answer ends, and the page never renders HTML or Markdown, but a client that shows the raw stream sees the unchecked tokens.
 - Sign-in is off by default (`AUTH=none`): then anyone who can reach the API can read and delete every document. The web page does not support sign-in yet.
 - Answers from a local model on CPU take tens of seconds.
 - A department change reaches the user with their next token. A token issued before keeps the old department until it expires (1 hour by default), so removing someone's department does not cut off access at once. The Edge Function has not been deployed to a hosted project.
