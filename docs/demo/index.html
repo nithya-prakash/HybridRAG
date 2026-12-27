@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HybridRAG: one question, three departments</title>
+<style>
+  :root { --fg: #1d1d1f; --muted: #5f6368; --bg: #fff; --card: #f6f7f9; --line: #d9dce1; --ok: #1a7f37; --warn: #9a6700; --bad: #b42318; --accent: #0b57d0; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg: #e8eaed; --muted: #9aa0a6; --bg: #17181a; --card: #222326; --line: #3a3c40; --ok: #4ac26b; --warn: #d4a72c; --bad: #f97066; --accent: #8ab4f8; }
+  }
+  * { box-sizing: border-box }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg) }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px }
+  h1 { font-size: 26px; margin: 0 0 6px }
+  h2 { font-size: 17px; margin: 22px 0 8px }
+  h3 { font-size: 15px; margin: 0 0 6px }
+  p { margin: 6px 0 }
+  a { color: var(--accent) }
+  .muted { color: var(--muted) }
+  .note { background: var(--card); border-left: 3px solid var(--warn); padding: 8px 12px; margin: 14px 0; font-size: 14px }
+  .docs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 }
+  .doc { border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; font-size: 13px }
+  .tag { display: inline-block; border-radius: 4px; padding: 0 6px; font-size: 12px; font-weight: 600; white-space: nowrap }
+  .d-everyone { background: #0b57d022; color: var(--accent) }
+  .d-hr, .d-security { background: #9a670022; color: var(--warn) }
+  .layout { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 2.1fr); gap: 18px; align-items: start; margin-top: 14px }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr } }
+  .qs { border: 1px solid var(--line); border-radius: 8px; overflow: hidden }
+  .q { padding: 9px 12px; border-bottom: 1px solid var(--line); cursor: pointer }
+  .q:last-child { border-bottom: 0 }
+  .q:hover, .q.sel { background: var(--card) }
+  .q small { display: block; color: var(--muted) }
+  .answers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px }
+  @media (max-width: 900px) { .answers { grid-template-columns: 1fr } }
+  .card { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px }
+  .card .text { margin: 8px 0 }
+  .card sup { color: var(--accent); font-weight: 600 }
+  .src { font-size: 13px; background: var(--card); border-radius: 6px; padding: 6px 8px; margin: 6px 0 }
+  .src b { font-weight: 600 }
+  .verdict { font-size: 13px; margin-top: 8px }
+  .ok { color: var(--ok); font-weight: 600 }
+  .bad { color: var(--bad); font-weight: 600 }
+  .warn { color: var(--warn); font-weight: 600 }
+  footer { margin-top: 30px; font-size: 13px }
+</style>
+</head>
+<body>
+<main>
+  <h1>HybridRAG</h1>
+  <p>Answers staff questions from company documents with sources, says when it doesn't know, and keeps each department's files apart.
+    This page shows the same questions asked by three people from different departments. <a href="https://github.com/nithya-prakash/HybridRAG">Code and method</a>.</p>
+  <div class="note">The company and its 8 documents are made up. The answers were recorded once from the real pipeline (hybrid search, reranking,
+    prompt-injection guardrails, the decline guard and the model <span id="model"></span>), so nothing runs live here; this page only replays them.
+    The green and red verdicts under each answer are worked out from which documents each person may see.</div>
+
+  <h2>The documents and who may see them</h2>
+  <div class="docs" id="docs"></div>
+
+  <div class="layout">
+    <div>
+      <h2>Questions</h2>
+      <div class="qs" id="qs"></div>
+    </div>
+    <div>
+      <h2 id="qtitle"></h2>
+      <p class="muted" id="qabout"></p>
+      <div class="answers" id="answers"></div>
+    </div>
+  </div>
+
+  <footer class="muted">In the repository's access check, 3 restricted users asked 99 questions each and got 0 chunks from documents hidden from them.
+    Departments are enforced by PostgreSQL row-level security, not by a filter in the application code.</footer>
+</main>
+<script>
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const DEPT = { hr: "HR only", security: "Security only" };
+
+fetch("recorded.json").then(r => r.json()).then(data => {
+  document.getElementById("model").textContent = data.model;
+  const deptOf = Object.fromEntries(data.documents.map(d => [d.filename, d.department]));
+  const maySee = (user, file) => !deptOf[file] || deptOf[file] === user;
+
+  document.getElementById("docs").innerHTML = data.documents.map(d =>
+    `<span class="doc">${esc(d.filename)} <span class="tag d-${d.department || "everyone"}">${d.department ? DEPT[d.department] : "everyone"}</span></span>`).join("");
+
+  function kind(q) {
+    if (!q.about.length) return "no document covers this";
+    const depts = [...new Set(q.about.map(f => deptOf[f]).filter(Boolean))];
+    return depts.length ? `about a file for ${depts.map(d => d === "hr" ? "HR" : "Security").join(" and ")} only` : "about a shared file";
+  }
+
+  function verdict(q, user, a) {
+    const hidden = a.retrieved.filter(f => !maySee(user, f));
+    if (hidden.length) return `<span class="bad">Leak: retrieved ${esc(hidden.join(", "))}</span>`;
+    const visible = q.about.filter(f => maySee(user, f));
+    if (a.declined) {
+      if (!q.about.length) return `<span class="ok">Correct: no document answers this.</span>`;
+      if (!visible.length) return `<span class="ok">Correct: the answer is only in ${esc(q.about.join(", "))}, hidden from this person.</span>`;
+      return `<span class="bad">Wrong: ${esc(visible.join(", "))} answers this and this person may see it.</span>
+        <span class="muted">The decline guard's score threshold rejected it before the model was asked.</span>`;
+    }
+    const cited = [...new Set(a.sources.map(s => s.filename))];
+    const fromOther = cited.filter(f => !q.about.includes(f));
+    let v = `<span class="ok">Answered from files this person may see.</span>`;
+    if (!visible.length && fromOther.length)
+      v += ` <span class="muted">The labelled answer is in a hidden file; this one comes from ${esc(fromOther.join(", "))}.</span>`;
+    return v;
+  }
+
+  function card(q, user) {
+    const a = q.answers[user];
+    const status = a.declined
+      ? (a.llm_called ? `<span class="tag d-hr">declined by the model</span>` : `<span class="tag d-hr">declined, model not called</span>`)
+      : `<span class="tag d-everyone">answered</span>`;
+    const text = esc(a.text).replace(/\[(\d+)\]/g, "<sup>[$1]</sup>");
+    const sources = a.sources.map(s =>
+      `<div class="src"><b>[${s.marker}] ${esc(s.filename)}${s.page && s.filename.endsWith(".pdf") ? `, page ${s.page}` : ""}</b><br>${esc(s.excerpt)}</div>`).join("");
+    const guard = a.guardrails.length ? `<p class="muted">Guardrails: ${esc(a.guardrails.join(", "))}</p>` : "";
+    return `<div class="card"><h3>${esc(data.users[user])}</h3>${status}<div class="text">${text}</div>${sources}${guard}
+      <div class="verdict">${verdict(q, user, a)}</div>
+      <p class="muted" style="font-size:12px">Search found: ${esc(a.retrieved.join(", ") || "nothing")}</p></div>`;
+  }
+
+  function show(i) {
+    const q = data.questions[i];
+    document.querySelectorAll(".q").forEach((el, j) => el.classList.toggle("sel", i === j));
+    document.getElementById("qtitle").textContent = q.text;
+    document.getElementById("qabout").textContent = q.about.length ? `Labelled answer in: ${q.about.join(", ")}` : "No document answers this question.";
+    document.getElementById("answers").innerHTML = Object.keys(data.users).map(u => card(q, u)).join("");
+  }
+
+  document.getElementById("qs").innerHTML = data.questions.map((q, i) =>
+    `<div class="q" data-i="${i}">${esc(q.text)}<small>${kind(q)}</small></div>`).join("");
+  document.querySelectorAll(".q").forEach(el => el.addEventListener("click", () => show(+el.dataset.i)));
+  show(data.questions.findIndex(q => q.id === "q071"));
+});
+</script>
+</body>
+</html>
