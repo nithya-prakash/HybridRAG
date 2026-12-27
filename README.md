@@ -159,4 +159,6 @@ On 2026-12-07 this repo was cut from about 13,400 lines to about 1,200. The earl
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+This repository's own code: MIT, see [LICENSE](LICENSE).
+
+PDF parsing uses [PyMuPDF](https://pymupdf.readthedocs.io/en/latest/about.html), which is licensed under AGPL-3.0 or a commercial Artifex licence. If you distribute the app or host it for others, follow the AGPL-3.0 terms, buy a commercial licence or replace the PDF parser in `app/parsing.py`.
