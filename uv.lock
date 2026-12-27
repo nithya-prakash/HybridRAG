@@ -1472,6 +1472,10 @@ dependencies = [
 elasticsearch = [
     { name = "elasticsearch", extra = ["async"] },
 ]
+langchain = [
+    { name = "langchain-core" },
+    { name = "langchain-openai" },
+]
 pinecone = [
     { name = "pinecone" },
 ]
@@ -1503,6 +1507,8 @@ requires-dist = [
     { name = "elasticsearch", extras = ["async"], marker = "extra == 'elasticsearch'", specifier = ">=9.6,<10" },
     { name = "faiss-cpu", marker = "extra == 'stores'", specifier = ">=1.9" },
     { name = "fastapi", specifier = ">=0.115" },
+    { name = "langchain-core", marker = "extra == 'langchain'", specifier = ">=1.9,<2" },
+    { name = "langchain-openai", marker = "extra == 'langchain'", specifier = ">=1.8,<2" },
     { name = "markdown-it-py", specifier = ">=3.0" },
     { name = "openai", specifier = ">=1.55" },
     { name = "openinference-instrumentation-openai", marker = "extra == 'tracing'", specifier = ">=0.1.81,<0.2" },
@@ -1520,7 +1526,7 @@ requires-dist = [
     { name = "torch", marker = "sys_platform == 'linux'", specifier = ">=2.0", index = "https://download.pytorch.org/whl/cpu" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
 ]
-provides-extras = ["stores", "elasticsearch", "pinecone", "tracing"]
+provides-extras = ["stores", "elasticsearch", "pinecone", "langchain", "tracing"]
 
 [package.metadata.requires-dev]
 dev = [
