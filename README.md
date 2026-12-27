@@ -6,6 +6,8 @@ Question answering over your own documents. Hybrid search (dense vectors plus Po
 
 [![CI](https://github.com/nithya-prakash/HybridRAG/actions/workflows/ci.yml/badge.svg)](https://github.com/nithya-prakash/HybridRAG/actions/workflows/ci.yml) ![Python 3.12](https://img.shields.io/badge/python-3.12-blue) ![License MIT](https://img.shields.io/badge/license-MIT-green)
 
+**Try it without installing:** [demo page](https://nithya-prakash.github.io/HybridRAG/), the same questions asked by an HR user, a security user and other staff, with answers recorded from the real pipeline (8 made-up company documents). It shows departments kept apart, sources, correct declines, and one wrong decline.
+
 ![In the browser, in real time: upload a Markdown file and a PDF and watch them get indexed, ask, watch the answers stream in with their sources (with the PDF page), and see a question the documents do not cover declined](docs/demo.gif)
 
 Recorded in Chrome against this version in real time, with no cuts or speed-up, using `openai/gpt-oss-120b` on Groq (see `.env.example`; the default is a local `llama3.2:3b` through Ollama, which is much slower: about half a minute before an answer starts with a 7B model on a MacBook). The last question is declined by the guard, so the model is never called for it.
@@ -29,7 +31,7 @@ Retrieval and guard numbers were re-run twice on 2026-12-07 on this version with
 | Tracing with Arize Phoenix (`TRACING=phoenix`), 5 questions against the real API and Groq | 5 of 5 traces match the API's answers: each is one trace with `answer` → `hybrid_search` → `rerank`, plus the LLM call with its token count (1,166–2,004 tokens); the declined question has no LLM step; every cited document is among the traced chunks |
 | Supabase Edge Function `set-department` (TypeScript, Deno), against a local Supabase and the API with sign-in on | 17 of 17 checks: no token 401, non-admin 403, a smuggled `role` field 400, unknown user 404; after an admin set a user to `hr`, that user's next token carried it and HybridRAG showed them the HR document their old token could not see; removing it hid the document again |
 | Prompt-injection guardrails (`GUARDRAILS`, on by default): 20 attacks I wrote, each run twice with and without them, Groq `gpt-oss-20b` | Attacks hidden in a retrieved document succeeded in 17 of 24 runs without the guardrails and **4 of 24** with them (paired exact test p = 0.0002); attacks in the question in 3 of 16 and 1 of 16. The filter flagged 0 of 3,729 sentences in the evaluation documents. Answer quality on the 20-question Qwen sample is not worse with them: faithfulness 1.00 vs 0.96, correctness 0.89 vs 0.82, the same 17 of 20 decline decisions (differences within noise) |
-| Tests | 73 Python (ruff clean), 25 TypeScript for the MCP server, 6 Deno for the Edge Function |
+| Tests | 76 Python (ruff clean), 25 TypeScript for the MCP server, 6 Deno for the Edge Function |
 
 The store, keyword-search, department and RAGAS rows come from `eval/compare_stores.py`, `eval/compare_keyword.py`, `eval/access_eval.py` and `eval/ragas_eval.py`. The stores agree because the corpus is small: FAISS here is exact search, and Chroma's approximate index finds the same neighbours at this size. Pinecone ran in its local emulator, so its time is a local HTTP round trip, not the cloud service. RAGAS uses a different model as the judge, so unlike the rows below the answering model does not grade itself.
 
@@ -74,6 +76,7 @@ flowchart LR
 | [eval/run_eval.py](eval/run_eval.py) | Retrieval ablation, guard confusion matrix, optional answer judging |
 | [eval/compare_stores.py](eval/compare_stores.py), [eval/compare_keyword.py](eval/compare_keyword.py), [eval/ragas_eval.py](eval/ragas_eval.py) | Retrieval and search time per vector store and per keyword search; RAGAS faithfulness and answer relevancy |
 | [eval/access_eval.py](eval/access_eval.py) | The same questions asked by users of different departments: leaks, Recall@1, declines |
+| [eval/build_demo.py](eval/build_demo.py), [docs/demo](docs/demo) | Records 8 questions × 3 users through the real answer flow for the static [demo page](https://nithya-prakash.github.io/HybridRAG/); a test fails if any recorded answer retrieves or cites a hidden document |
 | [eval/injection_eval.py](eval/injection_eval.py), [eval/stats.py](eval/stats.py) | Prompt-injection attacks with and without the guardrails; 95% intervals and paired tests for the results above |
 
 ## Quickstart
