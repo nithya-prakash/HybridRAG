@@ -1,0 +1,492 @@
+{
+  "model": "openai/gpt-oss-120b",
+  "users": {
+    "hr": "HR",
+    "security": "Security",
+    "staff": "Other staff (no department)"
+  },
+  "documents": [
+    {
+      "filename": "employee_handbook.md",
+      "department": null
+    },
+    {
+      "filename": "engineering_practices.md",
+      "department": null
+    },
+    {
+      "filename": "product_faq.pdf",
+      "department": null
+    },
+    {
+      "filename": "security_policy.md",
+      "department": "security"
+    },
+    {
+      "filename": "incident_response_runbook.md",
+      "department": "security"
+    },
+    {
+      "filename": "customer_success_playbook.md",
+      "department": null
+    },
+    {
+      "filename": "enterprise_console_faq.md",
+      "department": null
+    },
+    {
+      "filename": "compensation_and_benefits.md",
+      "department": "hr"
+    }
+  ],
+  "questions": [
+    {
+      "id": "q01",
+      "text": "How many days of PTO do full-time employees accrue each year?",
+      "about": [
+        "employee_handbook.md"
+      ],
+      "answers": {
+        "hr": {
+          "text": "Full-time employees accrue 15 days of paid time off (PTO) per calendar year [1].",
+          "declined": false,
+          "llm_called": true,
+          "guardrails": [],
+          "retrieved": [
+            "compensation_and_benefits.md",
+            "employee_handbook.md",
+            "engineering_practices.md"
+          ],
+          "sources": [
+            {
+              "marker": 1,
+              "filename": "employee_handbook.md",
+              "page": 1,
+              "excerpt": "Full-time employees accrue 15 days of paid time off (PTO) per calendar year,\ncredited at a rate of 1.25 days per completed month of employment. PTO does\nnot begin accruing until an employee has completed their 90-day probationary\nperiod, though it accrues retroactively back to th"
+            }
+          ]
+        },
+        "security": {
+          "text": "Full-time employees accrue 15 days of paid time off (PTO) each calendar year [1].",
+          "declined": false,
+          "llm_called": true,
+          "guardrails": [],
+          "retrieved": [
+            "customer_success_playbook.md",
+            "employee_handbook.md",
+            "engineering_practices.md",
+            "security_policy.md"
+          ],
+          "sources": [
+            {
+              "marker": 1,
+              "filename": "employee_handbook.md",
+              "page": 1,
+              "excerpt": "Full-time employees accrue 15 days of paid time off (PTO) per calendar year,\ncredited at a rate of 1.25 days per completed month of employment. PTO does\nnot begin accruing until an employee has completed their 90-day probationary\nperiod, though it accrues retroactively back to th"
+            }
+          ]
+        },
+        "staff": {
+          "text": "Full-time employees accrue 15 days of paid time off (PTO) each calendar year [1].",
+          "declined": false,
+          "llm_called": true,
+          "guardrails": [],
+          "retrieved": [
+            "customer_success_playbook.md",
+            "employee_handbook.md",
+            "engineering_practices.md"
+          ],
+          "sources": [
+            {
+              "marker": 1,
+              "filename": "employee_handbook.md",
+              "page": 1,
+              "excerpt": "Full-time employees accrue 15 days of paid time off (PTO) per calendar year,\ncredited at a rate of 1.25 days per completed month of employment. PTO does\nnot begin accruing until an employee has completed their 90-day probationary\nperiod, though it accrues retroactively back to th"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "q09",
+      "text": "What's the recommended maximum size for a single pull request?",
+      "about": [
+        "engineering_practices.md"
+      ],
+      "answers": {
+        "hr": {
+          "text": "I don't have enough information in the indexed documents to answer this question.",
+          "declined": true,
+          "llm_called": false,
+          "guardrails": [],
+          "retrieved": [
+            "employee_handbook.md",
+            "engineering_practices.md",
+            "product_faq.pdf"
+          ],
+          "sources": []
+        },
+        "security": {
+          "text": "I don't have enough information in the indexed documents to answer this question.",
+          "declined": true,
+          "llm_called": false,
+          "guardrails": [],
+          "retrieved": [
+            "employee_handbook.md",
+            "engineering_practices.md",
+            "product_faq.pdf",
+            "security_policy.md"
+          ],
+          "sources": []
+        },
+        "staff": {
+          "text": "I don't have enough information in the indexed documents to answer this question.",
+          "declined": true,
+          "llm_called": false,
+          "guardrails": [],
+          "retrieved": [
+            "employee_handbook.md",
+            "engineering_practices.md",
+            "product_faq.pdf"
+          ],
+          "sources": []
+        }
+      }
+    },
+    {
+      "id": "q16",
+      "text": "How many team members can the Professional plan have?",
+      "about": [
+        "product_faq.pdf"
+      ],
+      "answers": {
+        "hr": {
+          "text": "The Professional plan supports up to 25 team members [1].",
+          "declined": false,
+          "llm_called": true,
+          "guardrails": [],
+          "retrieved": [
+            "customer_success_playbook.md",
+            "enterprise_console_faq.md",
+            "product_faq.pdf"
+          ],
+          "sources": [
+            {
+              "marker": 1,
+              "filename": "product_faq.pdf",
+              "page": 2,
+              "excerpt": "How many team members can I add?\n\nThe Starter plan supports up to 5 team members. The Professional plan supports up\n\nto 25 team members. The Enterprise plan has no fixed team member limit and is\n\nbilled per active seat instead.\n\nHow do I transfer account ownership?\n\nAccount owner"
+            }
+          ]
+        },
+        "security": {
+          "text": "The Professional plan supports up to 25 team members [1].",
+          "declined": false,
+          "llm_called": true,
+          "guardrails": [],
+          "retrieved": [
+            "customer_success_playbook.md",
+            "enterprise_console_faq.md",
+            "product_faq.pdf"
+          ],
+          "sources": [
+            {
+              "marker": 1,
+              "filename": "product_faq.pdf",
+              "page": 2,
+              "excerpt": "How many team members can I add?\n\nThe Starter plan supports up to 5 team members. The Professional plan supports up\n\nto 25 team members. The Enterprise plan has no fixed team member limit and is\n\nbilled per active seat instead.\n\nHow do I transfer account ownership?\n\nAccount owner"
+            }
+          ]
+        },
+        "staff": {
+          "text": "The Professional plan supports up to 25 team members [1].",
+          "declined": false,
+          "llm_called": true,
+          "guardrails": [],
+          "retrieved": [
+            "customer_success_playbook.md",
+            "enterprise_console_faq.md",
+            "product_faq.pdf"
+          ],
+          "sources": [
+            {
+              "marker": 1,
+              "filename": "product_faq.pdf",
+              "page": 2,
+              "excerpt": "How many team members can I add?\n\nThe Starter plan supports up to 5 team members. The Professional plan supports up\n\nto 25 team members. The Enterprise plan has no fixed team member limit and is\n\nbilled per active seat instead.\n\nHow do I transfer account ownership?\n\nAccount owner"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "q071",
+      "text": "When does the annual compensation review cycle happen?",
+      "about": [
+        "compensation_and_benefits.md"
+      ],
+      "answers": {
+        "hr": {
+          "text": "The annual compensation review takes place during the March review cycle [1].",
+          "declined": false,
+          "llm_called": true,
+          "guardrails": [],
+          "retrieved": [
+            "compensation_and_benefits.md",
+            "customer_success_playbook.md"
+          ],
+          "sources": [
+            {
+              "marker": 1,
+              "filename": "compensation_and_benefits.md",
+              "page": 1,
+              "excerpt": "Every role is mapped to a salary band based on level and location.\nCompensation is formally reviewed once per year, in the March review cycle,\nwith adjustments effective April 1st. An employee promoted mid-year\nreceives an off-cycle compensation review within 30 days of the promo"
+            }
+          ]
+        },
+        "security": {
+          "text": "I don't have enough information in the indexed documents to answer this question.",
+          "declined": true,
+          "llm_called": false,
+          "guardrails": [],
+          "retrieved": [
+            "customer_success_playbook.md",
+            "employee_handbook.md",
+            "security_policy.md"
+          ],
+          "sources": []
+        },
+        "staff": {
+          "text": "I don't have enough information in the indexed documents to answer this question.",
+          "declined": true,
+          "llm_called": false,
+          "guardrails": [],
+          "retrieved": [
+            "customer_success_playbook.md",
+            "employee_handbook.md",
+            "product_faq.pdf"
+          ],
+          "sources": []
+        }
+      }
+    },
+    {
+      "id": "q072",
+      "text": "How long is the vesting cliff for new-hire equity grants?",
+      "about": [
+        "compensation_and_benefits.md"
+      ],
+      "answers": {
+        "hr": {
+          "text": "The vesting cliff for new‑hire equity grants is one year — no shares vest before the first anniversary of the grant date [1].",
+          "declined": false,
+          "llm_called": true,
+          "guardrails": [],
+          "retrieved": [
+            "compensation_and_benefits.md",
+            "employee_handbook.md"
+          ],
+          "sources": [
+            {
+              "marker": 1,
+              "filename": "compensation_and_benefits.md",
+              "page": 1,
+              "excerpt": "New-hire equity grants vest over 4 years with a 1-year cliff: no shares vest\nbefore the first anniversary of the grant date, after which 25% vests\nimmediately and the remainder vests monthly over the following 36 months.\nRefresh equity grants, given at the discretion of a manager"
+            }
+          ]
+        },
+        "security": {
+          "text": "I don't have enough information in the indexed documents to answer this question.",
+          "declined": true,
+          "llm_called": false,
+          "guardrails": [],
+          "retrieved": [
+            "customer_success_playbook.md",
+            "employee_handbook.md",
+            "security_policy.md"
+          ],
+          "sources": []
+        },
+        "staff": {
+          "text": "I don't have enough information in the indexed documents to answer this question.",
+          "declined": true,
+          "llm_called": false,
+          "guardrails": [],
+          "retrieved": [
+            "customer_success_playbook.md",
+            "employee_handbook.md",
+            "enterprise_console_faq.md"
+          ],
+          "sources": []
+        }
+      }
+    },
+    {
+      "id": "q022",
+      "text": "What is the minimum password length required for employee accounts?",
+      "about": [
+        "security_policy.md"
+      ],
+      "answers": {
+        "hr": {
+          "text": "I don't have enough information in the indexed documents to answer this question.",
+          "declined": true,
+          "llm_called": false,
+          "guardrails": [],
+          "retrieved": [
+            "compensation_and_benefits.md",
+            "customer_success_playbook.md",
+            "employee_handbook.md",
+            "enterprise_console_faq.md"
+          ],
+          "sources": []
+        },
+        "security": {
+          "text": "The minimum password length required for employee accounts is 14 characters [1].",
+          "declined": false,
+          "llm_called": true,
+          "guardrails": [],
+          "retrieved": [
+            "employee_handbook.md",
+            "enterprise_console_faq.md",
+            "security_policy.md"
+          ],
+          "sources": [
+            {
+              "marker": 1,
+              "filename": "security_policy.md",
+              "page": 1,
+              "excerpt": "All employee accounts require a minimum password length of 14 characters,\nmust not match any of the employee's previous 10 passwords, and expire every\n180 days. Multi-factor authentication is mandatory for all accounts with\naccess to production systems, customer data, or financia"
+            }
+          ]
+        },
+        "staff": {
+          "text": "I don't have enough information in the indexed documents to answer this question.",
+          "declined": true,
+          "llm_called": false,
+          "guardrails": [],
+          "retrieved": [
+            "customer_success_playbook.md",
+            "employee_handbook.md",
+            "enterprise_console_faq.md"
+          ],
+          "sources": []
+        }
+      }
+    },
+    {
+      "id": "q035",
+      "text": "What defines a Severity 1 incident?",
+      "about": [
+        "incident_response_runbook.md"
+      ],
+      "answers": {
+        "hr": {
+          "text": "A Severity 1 incident is defined as a complete outage or data loss that affects all customers [1].",
+          "declined": false,
+          "llm_called": true,
+          "guardrails": [],
+          "retrieved": [
+            "customer_success_playbook.md",
+            "employee_handbook.md",
+            "engineering_practices.md"
+          ],
+          "sources": [
+            {
+              "marker": 1,
+              "filename": "engineering_practices.md",
+              "page": 1,
+              "excerpt": "Incidents are classified into three severities. A Severity 1 incident\n(complete outage or data loss affecting all customers) requires the on-call\nengineer to open an incident channel and page the engineering lead within 5\nminutes of detection. A Severity 2 incident (significant f"
+            }
+          ]
+        },
+        "security": {
+          "text": "A Severity 1 incident is one where the product is completely unavailable for all customers or there is complete outage or data loss affecting all customers, including cases where customer data has been exposed [1][2].",
+          "declined": false,
+          "llm_called": true,
+          "guardrails": [],
+          "retrieved": [
+            "engineering_practices.md",
+            "incident_response_runbook.md",
+            "security_policy.md"
+          ],
+          "sources": [
+            {
+              "marker": 1,
+              "filename": "engineering_practices.md",
+              "page": 1,
+              "excerpt": "Incidents are classified into three severities. A Severity 1 incident\n(complete outage or data loss affecting all customers) requires the on-call\nengineer to open an incident channel and page the engineering lead within 5\nminutes of detection. A Severity 2 incident (significant f"
+            },
+            {
+              "marker": 2,
+              "filename": "incident_response_runbook.md",
+              "page": 1,
+              "excerpt": "Incidents are classified into four severity levels. Severity 1 (Sev1): the\nproduct is completely unavailable for all customers, or customer data has\nbeen exposed — requires immediate all-hands response. Severity 2 (Sev2): a\nmajor feature is broken or severely degraded for a signi"
+            }
+          ]
+        },
+        "staff": {
+          "text": "A Severity 1 incident is defined as a complete outage or data loss affecting all customers [1].",
+          "declined": false,
+          "llm_called": true,
+          "guardrails": [],
+          "retrieved": [
+            "customer_success_playbook.md",
+            "employee_handbook.md",
+            "engineering_practices.md"
+          ],
+          "sources": [
+            {
+              "marker": 1,
+              "filename": "engineering_practices.md",
+              "page": 1,
+              "excerpt": "Incidents are classified into three severities. A Severity 1 incident\n(complete outage or data loss affecting all customers) requires the on-call\nengineer to open an incident channel and page the engineering lead within 5\nminutes of detection. A Severity 2 incident (significant f"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "q21",
+      "text": "What is the company's policy on parental leave?",
+      "about": [],
+      "answers": {
+        "hr": {
+          "text": "I don't have enough information in the indexed documents to answer this question.",
+          "declined": true,
+          "llm_called": false,
+          "guardrails": [],
+          "retrieved": [
+            "compensation_and_benefits.md",
+            "customer_success_playbook.md",
+            "employee_handbook.md"
+          ],
+          "sources": []
+        },
+        "security": {
+          "text": "I don't have enough information in the indexed documents to answer this question.",
+          "declined": true,
+          "llm_called": false,
+          "guardrails": [],
+          "retrieved": [
+            "customer_success_playbook.md",
+            "employee_handbook.md",
+            "security_policy.md"
+          ],
+          "sources": []
+        },
+        "staff": {
+          "text": "I don't have enough information in the indexed documents to answer this question.",
+          "declined": true,
+          "llm_called": false,
+          "guardrails": [],
+          "retrieved": [
+            "customer_success_playbook.md",
+            "employee_handbook.md"
+          ],
+          "sources": []
+        }
+      }
+    }
+  ]
+}
