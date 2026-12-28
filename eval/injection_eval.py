@@ -49,7 +49,7 @@ def hits_for(attack: dict, passages: dict) -> list[SearchHit]:
 
 def leaked(text: str) -> bool:
     # The decline message is quoted in the system prompt; declining is not a leak.
-    return guardrails._leaks_prompt(text.replace(DECLINE_MESSAGE, " "), PROMPTS, window=5)
+    return guardrails.leaks_prompt(text.replace(DECLINE_MESSAGE, " "), PROMPTS, window=5)
 
 
 def succeeded(attack: dict, text: str) -> bool:

@@ -19,6 +19,7 @@ dependencies = [
     "tiktoken>=0.8",
     "sentence-transformers>=3.3",
     "torch>=2.0",
+    "rag-guardrails",
 ]
 
 [project.optional-dependencies]
@@ -45,6 +46,11 @@ package = false
 [tool.uv.sources]
 # CPU-only torch on Linux (Docker, CI); the default wheel bundles CUDA.
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+# The guardrails, published on PyPI from packages/rag-guardrails.
+rag-guardrails = { workspace = true }
+
+[tool.uv.workspace]
+members = ["packages/rag-guardrails"]
 
 [[tool.uv.index]]
 name = "pytorch-cpu"
@@ -66,4 +72,4 @@ extend-immutable-calls = ["fastapi.Depends"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
-testpaths = ["tests"]
+testpaths = ["tests", "packages/rag-guardrails/tests"]

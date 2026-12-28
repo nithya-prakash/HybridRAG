@@ -24,6 +24,12 @@ resolution-markers = [
     "python_full_version < '3.13' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32'",
 ]
 
+[manifest]
+members = [
+    "hybridrag",
+    "rag-guardrails",
+]
+
 [[package]]
 name = "aiohappyeyeballs"
 version = "2.7.1"
@@ -1460,6 +1466,7 @@ dependencies = [
     { name = "python-docx" },
     { name = "python-multipart" },
     { name = "qdrant-client" },
+    { name = "rag-guardrails" },
     { name = "sentence-transformers" },
     { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "tiktoken" },
@@ -1519,6 +1526,7 @@ requires-dist = [
     { name = "python-docx", specifier = ">=1.1" },
     { name = "python-multipart", specifier = ">=0.0.17" },
     { name = "qdrant-client", specifier = ">=1.12,<1.13" },
+    { name = "rag-guardrails", editable = "packages/rag-guardrails" },
     { name = "sentence-transformers", specifier = ">=3.3" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.36" },
     { name = "tiktoken", specifier = ">=0.8" },
@@ -4083,6 +4091,11 @@ sdist = { url = "https://files.pythonhosted.org/packages/b9/0b/7b6ddc9ade365b644
 wheels = [
     { url = "https://files.pythonhosted.org/packages/e5/00/27c6eb6fc764e2b3d26ddeab4aedab855c050c906ec018bdd669b18f3157/qdrant_client-1.12.2-py3-none-any.whl", hash = "sha256:a0ae500a46a679ff3521ba3f1f1cf3d72b57090a768cec65fc317066bcbac1e6", size = 267173, upload-time = "2024-12-27T17:39:37.14Z" },
 ]
+
+[[package]]
+name = "rag-guardrails"
+version = "0.1.0"
+source = { editable = "packages/rag-guardrails" }
 
 [[package]]
 name = "ragas"

@@ -1,0 +1,33 @@
+[project]
+name = "rag-guardrails"
+version = "0.1.0"
+description = "Small, deterministic prompt-injection guardrails for retrieval-augmented generation"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "nithya-prakash" }]
+requires-python = ">=3.11"
+dependencies = []
+keywords = ["rag", "llm", "prompt-injection", "guardrails", "security"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Security",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Source = "https://github.com/nithya-prakash/HybridRAG/tree/main/packages/rag-guardrails"
+Issues = "https://github.com/nithya-prakash/HybridRAG/issues"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[build-system]
+requires = ["uv_build>=0.12.5,<0.13"]
+build-backend = "uv_build"
