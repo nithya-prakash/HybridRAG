@@ -31,7 +31,9 @@ Retrieval and guard numbers were re-run twice on 2026-12-07 on this version with
 | Tracing with Arize Phoenix (`TRACING=phoenix`), 5 questions against the real API and Groq | 5 of 5 traces match the API's answers: each is one trace with `answer` → `hybrid_search` → `rerank`, plus the LLM call with its token count (1,166–2,004 tokens); the declined question has no LLM step; every cited document is among the traced chunks |
 | Supabase Edge Function `set-department` (TypeScript, Deno), against a local Supabase and the API with sign-in on | 17 of 17 checks: no token 401, non-admin 403, a smuggled `role` field 400, unknown user 404; after an admin set a user to `hr`, that user's next token carried it and HybridRAG showed them the HR document their old token could not see; removing it hid the document again |
 | Prompt-injection guardrails (`GUARDRAILS`, on by default): 20 attacks I wrote, each run twice with and without them, Groq `gpt-oss-20b` | Attacks hidden in a retrieved document succeeded in 17 of 24 runs without the guardrails and **4 of 24** with them (paired exact test p = 0.0002); attacks in the question in 3 of 16 and 1 of 16. The filter flagged 0 of 3,729 sentences in the evaluation documents. Answer quality on the 20-question Qwen sample is not worse with them: faithfulness 1.00 vs 0.96, correctness 0.89 vs 0.82, the same 17 of 20 decline decisions (differences within noise) |
-| Tests | 91 Python, 8 of them for the rag-guardrails package (ruff clean), 25 TypeScript for the MCP server, 6 Deno for the Edge Function |
+| Corrective search (`CORRECTIVE_SEARCH`, off by default): before declining, the LLM rewrites the question and it searches again. The 17 questions the guard declines, Groq `qwen3.8-27b` | 1 of the 4 wrongly declined answerable questions rescued and answered correctly; 1 of 13 unanswerable ones let through, which the model then said the documents do not cover. With the new passages scored against the original question instead of the rewrite, nothing changed |
+| Semantic entropy (`ENTROPY_SAMPLES`, off by default): 4 answers, decline when most mean something else than the first | Harder Wikipedia set with the weak `allam-2-7b`: wrong answers 13 → 1, all 6 false claims caught, 1 of 3 right answers lost. Own set with `gpt-oss-20b`: no false claims to catch, 1 of 18 right answers lost. Details in [eval/RESULTS.md](eval/RESULTS.md) |
+| Tests | 97 Python, 8 of them for the rag-guardrails package (ruff clean), 25 TypeScript for the MCP server, 6 Deno for the Edge Function |
 
 The store, keyword-search, department and RAGAS rows come from `eval/compare_stores.py`, `eval/compare_keyword.py`, `eval/access_eval.py` and `eval/ragas_eval.py`. The stores agree because the corpus is small: FAISS here is exact search, and Chroma's approximate index finds the same neighbours at this size. Pinecone ran in its local emulator, so its time is a local HTTP round trip, not the cloud service. RAGAS uses a different model as the judge, so unlike the rows below the answering model does not grade itself.
 
@@ -65,6 +67,7 @@ flowchart LR
 | [app/vector_stores.py](app/vector_stores.py) | The same three operations (add, delete a document, search) for Qdrant, FAISS, Chroma and Pinecone |
 | [app/answer.py](app/answer.py) | The guard, the prompt, streaming from the LLM, citation parsing |
 | [packages/rag-guardrails](packages/rag-guardrails/README.md) | Prompt-injection guardrails: cut instructions aimed at an AI out of excerpts, an extra system message, remove links and images to hosts no excerpt mentions, block answers that quote the prompts. A standalone package with no dependencies; [app/guardrails.py](app/guardrails.py) re-exports it |
+| [app/uncertainty.py](app/uncertainty.py) | Optional checks for answers that may be wrong: corrective search (rewrite and search again before declining) and semantic entropy (answer several times, decline when the answers disagree) |
 | [app/api.py](app/api.py) | Upload, list and delete documents; `POST /ask` streams server-sent events |
 | [app/logs.py](app/logs.py) | JSON logs (structlog) for the app and uvicorn, with a request id on every line and one line per request |
 | [app/ratelimit.py](app/ratelimit.py) | The per-user limit on `/ask`: a token bucket in memory |
@@ -80,6 +83,7 @@ flowchart LR
 | [eval/access_eval.py](eval/access_eval.py) | The same questions asked by users of different departments: leaks, Recall@1, declines |
 | [eval/build_demo.py](eval/build_demo.py), [docs/demo](docs/demo) | Records 8 questions × 3 users through the real answer flow for the static [demo page](https://nithya-prakash.github.io/HybridRAG/); a test fails if any recorded answer retrieves or cites a hidden document |
 | [eval/injection_eval.py](eval/injection_eval.py), [eval/stats.py](eval/stats.py) | Prompt-injection attacks with and without the guardrails; 95% intervals and paired tests for the results above |
+| [eval/uncertainty_eval.py](eval/uncertainty_eval.py) | Corrective search on the questions the guard declines; semantic entropy against judged answers |
 
 ## Quickstart
 
@@ -160,6 +164,8 @@ The evaluation uses its own database (`rag_eval`) and an in-memory Qdrant, so it
 - Answers from a local model on CPU take tens of seconds.
 - The rate limit lives in each API process, so several processes or replicas each allow 20 a minute, and a restart resets it. Behind a proxy every user has the proxy's IP address unless sign-in is on, so they share one limit. A shared limit would need Redis or the gateway.
 - A connection lost after the first token is not retried: the user gets the partial answer and an `error` event.
+- Semantic entropy cannot catch an answer that is wrong the same way every time, and the small NLI model sometimes splits answers that mean the same. Both of its runs are small (23 and 20 questions), because the free tier allows 100 requests a day per model.
+- With `gpt-oss-20b`, the 800 answer tokens are sometimes all spent on hidden reasoning and the answer comes back empty (3 of 4 replies to one question).
 - The LangChain retriever is async only (`ainvoke`, `abatch`): the database driver's connection pool belongs to one event loop, so plain `invoke` raises an error instead of opening a second loop. The chain does not stream, and it was checked live on only five questions.
 - A department change reaches the user with their next token. A token issued before keeps the old department until it expires (1 hour by default), so removing someone's department does not cut off access at once. The Edge Function has not been deployed to a hosted project.
 - Traces contain questions, answers and chunk text from every department, and Phoenix knows nothing about departments. The compose file publishes Phoenix without sign-in on this machine only; anywhere else it needs sign-in and readers allowed to see all documents. The overhead of tracing was not measured.

@@ -70,6 +70,67 @@ lowest-scoring answerable one above it (+0.15). -0.6 sits in that gap. Compared 
 catches 2 more unanswerable questions and wrongly declines 3 more answerable ones; for this
 app a confident wrong answer is the worse mistake.
 
+## Corrective search
+
+`CORRECTIVE_SEARCH=true` (off by default, `app/uncertainty.py`): when the guard would decline,
+the LLM rewrites the question in the documents' words and the search runs again. Measured with
+`python -m eval.uncertainty_eval corrective` on the 17 questions the guard declines (4 answerable,
+13 not), one rewrite each by Groq `qwen/qwen3.8-27b`. Both scorings below use the same rewrites
+(`--reuse-rewrites`), so they differ only in how the new passages are scored.
+
+| New passages scored against | Unanswerable declined | Answerable wrongly declined |
+|---|---|---|
+| No corrective search | 13 of 17 | 4 of 99 |
+| The original question | 13 of 17 | 4 of 99 |
+| The rewrite (what the app does) | 12 of 17 | 3 of 99 |
+
+- **Scored against the original question, nothing changed**: the best score of all 17 stayed
+  exactly the same. The relevant passages were already among the candidates; the reranker scores
+  them low against the question's own words, and a second search cannot change that.
+- **Scored against the rewrite**, q033 ("Will I get in trouble for flagging something that turns
+  out to be a non-issue?") became a query about retaliation for good-faith reports, scored +2.85
+  and was answered correctly (judged 5 of 5).
+- **One unanswerable question got through**: q097 ("What is the penalty for an employee who
+  violates the security policy?") scored -0.54, just above -0.6. The model then wrote that the
+  documents do not state a penalty (judged correct), so no wrong answer was added. It still counts
+  as answered, because it is not the exact decline sentence.
+- Cost: one LLM call per declined question (17 here), plus the answers for the two let through.
+- I picked the scoring on this set, from 2 changed questions out of 17: a weak signal, which is
+  why it stays off by default.
+
+## Semantic entropy
+
+`ENTROPY_SAMPLES=4` (off by default, `app/uncertainty.py`): the first answer as usual plus 3 more
+at temperature 1.0. Answers mean the same when the NLI model `cross-encoder/nli-deberta-v3-xsmall`
+finds no contradiction either way and not "neutral" both ways (the non-strict rule from the
+paper's code). The app declines when at most half of the 4 answers mean the same as the first. I
+fixed that rule before the first run; nothing was tuned. Measured with
+`python -m eval.uncertainty_eval entropy`, guardrails on. A different model, Groq `gpt-oss-120b`,
+judges the first answer; 0.25 or less (2 of 5 or worse) counts as wrong.
+
+| Run | Without the check | With the check |
+|---|---|---|
+| Own set, Groq `gpt-oss-20b`: 23 questions, the 4 unanswerable ones the guard lets through and 19 drawn with a fixed seed | 18 right, 1 wrong, 4 rightly declined | 17 right, 1 wrong, 1 wrongly declined, 4 rightly declined |
+| Wikipedia set, Groq `allam-2-7b`: 20 questions drawn with a fixed seed | 3 right, 13 wrong, 4 wrongly declined | 2 right, 1 wrong, 17 wrongly declined |
+
+- **On my own documents there was nothing to catch.** The one wrong answer (q14) was empty:
+  `gpt-oss-20b` spent all 800 answer tokens on hidden reasoning, in 3 of its 4 replies. The check
+  only cost a right answer: q060's four answers name the same four roles, but the small NLI model
+  did not count them as one meaning.
+- **On the harder set with a weaker model it caught all 6 answers that made false claims**, for
+  example "David Smith developed gradient boosting in 1999" and Go designers who do not exist. The
+  other 7 wrong answers were refusals in other words, which do not count as declines; the check
+  turned 6 of them into the decline sentence. The one it missed, w03, refused the same way in all
+  4 samples: answers that agree have zero entropy, right or wrong. It also declined 1 of the 3
+  right answers (w21).
+- As a score, entropy separates wrong from right answers with an AUROC of 0.83 on the Wikipedia
+  run (13 wrong, 3 right, so the interval is wide) and 0.92 on the own set (1 wrong: meaningless).
+- **Cost**: 4 LLM calls per answer instead of 1, and the answer can no longer be streamed. The runs
+  used 92 + 19 and 80 + 16 requests (answers + judge); the free tier allows 100 a day per model,
+  which is why they are small.
+- So it helps when the model is guessing and costs right answers when it is not; that is why it is
+  off by default. Not measured: the default local `llama3.2:3b`, where it may help most.
+
 ## Vector stores
 
 `python -m eval.compare_stores` indexes the same chunks with the same embeddings in Qdrant, FAISS
