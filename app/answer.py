@@ -5,8 +5,17 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from functools import lru_cache
 
+import openai
+import structlog
 from openai import AsyncOpenAI
 from sqlalchemy.ext.asyncio import AsyncSession
+from tenacity import (
+    AsyncRetrying,
+    RetryCallState,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_random_exponential,
+)
 
 from app import guardrails, tracing
 from app.config import get_settings
@@ -77,7 +86,53 @@ class Answer:
 @lru_cache
 def llm() -> AsyncOpenAI:
     settings = get_settings()
-    return AsyncOpenAI(base_url=settings.llm_base_url, api_key=settings.llm_api_key)
+    # The SDK's own retries are off, so attempts are counted, logged and tested in one place.
+    return AsyncOpenAI(base_url=settings.llm_base_url, api_key=settings.llm_api_key, max_retries=0)
+
+
+log = structlog.get_logger("hybridrag")
+RETRYABLE = (openai.RateLimitError, openai.APIConnectionError, openai.InternalServerError)
+
+
+def _wait(state: RetryCallState) -> float:
+    """The server's Retry-After if it sends one, else exponential backoff with jitter; capped."""
+    settings = get_settings()
+    error = state.outcome.exception() if state.outcome else None
+    response = getattr(error, "response", None)
+    try:
+        asked = float(response.headers["retry-after"]) if response is not None else None
+    except (KeyError, TypeError, ValueError):
+        asked = None
+    if asked is not None:
+        return min(max(asked, 0.0), settings.llm_retry_max_wait)
+    backoff = wait_random_exponential(
+        multiplier=settings.llm_retry_wait, max=settings.llm_retry_max_wait
+    )
+    return backoff(state)
+
+
+def _log_retry(state: RetryCallState) -> None:
+    error = state.outcome.exception() if state.outcome else None
+    sleep = state.next_action.sleep if state.next_action else 0.0
+    log.warning(
+        "llm_retry",
+        attempt=state.attempt_number,
+        wait_s=round(sleep, 2),
+        error=type(error).__name__,
+    )
+
+
+async def create_completion(**request: object):
+    """One chat-completions request, retried on errors that may pass."""
+    async for attempt in AsyncRetrying(
+        retry=retry_if_exception_type(RETRYABLE),
+        stop=stop_after_attempt(get_settings().llm_attempts),
+        wait=_wait,
+        before_sleep=_log_retry,
+        reraise=True,
+    ):
+        with attempt:
+            return await llm().chat.completions.create(**request)
 
 
 def should_decline(hits: list[SearchHit]) -> bool:
@@ -120,7 +175,7 @@ def extract_citations(text: str, hits: list[SearchHit]) -> list[Citation]:
 
 async def complete(messages: list[dict]) -> str:
     settings = get_settings()
-    response = await llm().chat.completions.create(
+    response = await create_completion(
         model=settings.llm_model, messages=messages, max_tokens=settings.max_answer_tokens
     )
     return response.choices[0].message.content or ""
@@ -128,7 +183,7 @@ async def complete(messages: list[dict]) -> str:
 
 async def stream_tokens(messages: list[dict]) -> AsyncIterator[str]:
     settings = get_settings()
-    stream = await llm().chat.completions.create(
+    stream = await create_completion(  # retried only until the stream opens
         model=settings.llm_model,
         messages=messages,
         max_tokens=settings.max_answer_tokens,

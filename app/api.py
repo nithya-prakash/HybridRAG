@@ -1,23 +1,26 @@
 import json
+import math
 import uuid
 from contextlib import asynccontextmanager
 from dataclasses import asdict
+from functools import lru_cache
 from pathlib import Path
 
 import openai
-from fastapi import Depends, FastAPI, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import search, tracing
+from app import logs, search, tracing
 from app.answer import Answer, answer_stream
 from app.auth import Caller, current_caller
 from app.config import get_settings
 from app.db import Chunk, Document, SessionLocal, create_tables, get_db
 from app.ingest import index_document
 from app.parsing import SUPPORTED_TYPES, ParsingError
+from app.ratelimit import RateLimiter
 
 
 @asynccontextmanager
@@ -28,7 +31,9 @@ async def lifespan(_: FastAPI):
     tracing.shutdown()
 
 
+logs.setup(get_settings().log_level)  # on import, so uvicorn's own startup lines are JSON too
 app = FastAPI(title="HybridRAG", lifespan=lifespan)
+app.middleware("http")(logs.log_requests)
 PAGE = Path(__file__).parent / "static" / "index.html"
 
 
@@ -121,8 +126,26 @@ async def delete_document(
     await search.delete_from_index(document_id)
 
 
+@lru_cache
+def limiter() -> RateLimiter:
+    return RateLimiter(get_settings().rate_limit_per_minute)
+
+
+async def rate_limited(request: Request, caller: Caller = Depends(current_caller)) -> Caller:
+    """429 with Retry-After once a user has asked too many questions this minute."""
+    if get_settings().rate_limit_per_minute > 0:
+        who = caller.user_id or (request.client.host if request.client else "unknown")
+        wait = limiter().wait(who)
+        if wait:
+            logs.log.warning("rate_limited", path=request.url.path, retry_after_s=math.ceil(wait))
+            raise HTTPException(
+                429, "Too many questions, try again shortly", {"Retry-After": str(math.ceil(wait))}
+            )
+    return caller
+
+
 @app.post("/ask")
-async def ask(body: Question, caller: Caller = Depends(current_caller)):
+async def ask(body: Question, caller: Caller = Depends(rate_limited)):
     """Server-sent events: one `token` event per piece of text, then a `done` event
     with the citations, or an `error` event if the LLM can't be reached. The session
     is opened inside the stream because the response outlives the request handler."""

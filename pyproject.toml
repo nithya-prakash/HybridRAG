@@ -20,6 +20,8 @@ dependencies = [
     "sentence-transformers>=3.3",
     "torch>=2.0",
     "rag-guardrails",
+    "structlog>=25.1",
+    "tenacity>=9.0",
 ]
 
 [project.optional-dependencies]

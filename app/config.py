@@ -45,6 +45,15 @@ class Settings(BaseSettings):
     llm_api_key: str = "ollama"
     llm_model: str = "llama3.2:3b"
     max_answer_tokens: int = 800
+    # Retries for a failed LLM request (rate limit, timeout, connection, 5xx), with exponential
+    # backoff and jitter, or the wait the server asks for (Retry-After), capped. A stream is only
+    # retried before its first token, so an answer is never sent twice.
+    llm_attempts: int = 3
+    llm_retry_wait: float = 0.5  # seconds, doubled per retry
+    llm_retry_max_wait: float = 10.0
+    # Questions per user and minute on /ask; 0 turns the limit off.
+    rate_limit_per_minute: int = 20
+    log_level: str = "INFO"
 
     chunk_max_tokens: int = 500
     chunk_overlap_tokens: int = 75
