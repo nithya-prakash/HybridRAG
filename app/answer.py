@@ -17,7 +17,7 @@ from tenacity import (
     wait_random_exponential,
 )
 
-from app import guardrails, tracing
+from app import guardrails, tracing, uncertainty
 from app.config import get_settings
 from app.search import SearchHit, hybrid_search
 
@@ -81,6 +81,8 @@ class Answer:
     declined: bool
     citations: list[Citation] = field(default_factory=list)
     guardrails: list[str] = field(default_factory=list)  # what the guardrails changed, if anything
+    rewritten_query: str | None = None  # set when corrective search searched again
+    entropy: float | None = None  # semantic entropy of the samples, when that check is on
 
 
 @lru_cache
@@ -173,10 +175,11 @@ def extract_citations(text: str, hits: list[SearchHit]) -> list[Citation]:
     ]
 
 
-async def complete(messages: list[dict]) -> str:
+async def complete(messages: list[dict], temperature: float | None = None) -> str:
     settings = get_settings()
+    extra = {} if temperature is None else {"temperature": temperature}
     response = await create_completion(
-        model=settings.llm_model, messages=messages, max_tokens=settings.max_answer_tokens
+        model=settings.llm_model, messages=messages, max_tokens=settings.max_answer_tokens, **extra
     )
     return response.choices[0].message.content or ""
 
@@ -197,13 +200,22 @@ async def stream_tokens(messages: list[dict]) -> AsyncIterator[str]:
 async def answer_stream(db: AsyncSession, question: str) -> AsyncIterator[str | Answer]:
     """Yields text pieces as the model writes them, then the finished Answer."""
     with tracing.span("answer", "CHAIN", {tracing.INPUT_VALUE: question}) as span:
-        hits = await hybrid_search(db, question)
-        guarded = get_settings().guardrails
-        actions = []
-        if guarded:
-            screened = guardrails.screen_hits(hits)
-            hits = screened.kept
-            actions += ["injection_removed"] * screened.dropped
+        settings = get_settings()
+        guarded = settings.guardrails
+        actions, rewritten = [], None
+
+        def screen(found: list[SearchHit]) -> list[SearchHit]:
+            if not guarded:
+                return found
+            screened = guardrails.screen_hits(found)
+            actions.extend(["injection_removed"] * screened.dropped)
+            return screened.kept
+
+        hits = screen(await hybrid_search(db, question))
+        if should_decline(hits) and settings.corrective_search:
+            hits, rewritten = await uncertainty.corrective_search(db, question, hits, complete)
+            hits = screen(hits)
+            tracing.set_attributes(span, {"hybridrag.rewritten_query": rewritten})
         if should_decline(hits):
             tracing.set_attributes(
                 span,
@@ -215,19 +227,33 @@ async def answer_stream(db: AsyncSession, question: str) -> AsyncIterator[str | 
                 },
             )
             yield DECLINE_MESSAGE
-            yield Answer(DECLINE_MESSAGE, declined=True, guardrails=actions)
+            yield Answer(DECLINE_MESSAGE, True, guardrails=actions, rewritten_query=rewritten)
             return
         messages = guarded_messages(question, hits) if guarded else build_messages(question, hits)
-        parts = []
-        async for token in stream_tokens(messages):
-            parts.append(token)
-            yield token
-        text = "".join(parts)
+        entropy = None
+        if settings.entropy_samples > 1:
+            # The answer can only be shown once the samples are in, so it is not streamed.
+            text, check = await uncertainty.sampled_answer(
+                question, messages, complete, settings.entropy_samples, DECLINE_MESSAGE
+            )
+            entropy = check.entropy
+            tracing.set_attributes(span, {"hybridrag.semantic_entropy": entropy})
+            if check.uncertain:
+                text = DECLINE_MESSAGE
+                actions.append("answers_disagreed")
+        else:
+            parts = []
+            async for token in stream_tokens(messages):
+                parts.append(token)
+                yield token
+            text = "".join(parts)
         if guarded:
             checked = guardrails.sanitize_answer(
                 text, hits, [SYSTEM_PROMPT, guardrails.GUARD_PROMPT], DECLINE_MESSAGE
             )
             text, actions = checked.text, actions + checked.actions
+        if entropy is not None:
+            yield text
         declined = text.strip() == DECLINE_MESSAGE
         citations = extract_citations(text, hits)
         tracing.set_attributes(
@@ -240,4 +266,4 @@ async def answer_stream(db: AsyncSession, question: str) -> AsyncIterator[str | 
                 "hybridrag.guardrails": ",".join(actions),
             },
         )
-        yield Answer(text, declined, citations, actions)
+        yield Answer(text, declined, citations, actions, rewritten, entropy)

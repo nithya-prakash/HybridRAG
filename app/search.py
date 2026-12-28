@@ -158,14 +158,19 @@ async def _rerank(db: AsyncSession, query: str, chunk_ids: list[uuid.UUID]) -> l
     return sorted(hits, key=lambda h: h.score, reverse=True)
 
 
-async def hybrid_search(db: AsyncSession, query: str, top_k: int | None = None) -> list[SearchHit]:
+async def hybrid_search(
+    db: AsyncSession, query: str, top_k: int | None = None, rerank_query: str | None = None
+) -> list[SearchHit]:
+    """rerank_query scores the passages against another text than the one searched for:
+    corrective search (app/uncertainty.py) searches with a rewrite but scores against the
+    user's own question."""
     settings = get_settings()
     with tracing.span("hybrid_search", "RETRIEVER", {tracing.INPUT_VALUE: query}) as span:
         query_vector = (await asyncio.to_thread(embed_texts, [query]))[0]
         dense = await dense_search(query_vector, settings.candidates_per_search)
         keyword = await keyword_search(db, query, settings.candidates_per_search)
         fused = reciprocal_rank_fusion([dense, keyword], k=settings.rrf_k)
-        hits = (await rerank(db, query, fused))[: top_k or settings.answer_top_k]
+        hits = (await rerank(db, rerank_query or query, fused))[: top_k or settings.answer_top_k]
         tracing.set_attributes(
             span,
             {

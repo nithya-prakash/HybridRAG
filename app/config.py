@@ -67,6 +67,14 @@ class Settings(BaseSettings):
     min_rerank_score: float = -0.6
     # Prompt-injection guardrails (app/guardrails.py); off only to measure what they change.
     guardrails: bool = True
+    # Corrective search (app/uncertainty.py): before declining, the LLM rewrites the question
+    # in the documents' words and the search runs once more. One LLM call, only then.
+    corrective_search: bool = False
+    # Semantic entropy (app/uncertainty.py): answer this many times in all and decline when
+    # most answers mean something else than the first. 0 or 1 is off; each sample is a call.
+    entropy_samples: int = 0
+    entropy_temperature: float = 1.0
+    nli_model: str = "cross-encoder/nli-deberta-v3-xsmall"
 
     # Tracing to Arize Phoenix (`uv sync --extra tracing`, `docker compose --profile phoenix
     # up -d`). Traces hold questions, answers and chunk text from every department, so
