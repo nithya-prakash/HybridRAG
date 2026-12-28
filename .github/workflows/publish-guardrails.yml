@@ -1,0 +1,39 @@
+name: Publish rag-guardrails
+
+# Pushing a tag such as rag-guardrails-v0.1.0 builds packages/rag-guardrails, tests the built
+# wheel and publishes it to PyPI. Trusted publishing: no PyPI token is stored in the repository.
+on:
+  push:
+    tags: ["rag-guardrails-v*"]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - name: The tag must match the package version
+        run: |
+          version=$(grep -m1 '^version' packages/rag-guardrails/pyproject.toml | cut -d '"' -f 2)
+          test "$GITHUB_REF_NAME" = "rag-guardrails-v$version"
+      - run: uv build packages/rag-guardrails --out-dir dist
+      - name: Test the built wheel, not the source tree
+        working-directory: packages/rag-guardrails
+        run: uv run --isolated --no-project --with ../../dist/*.whl --with pytest -- python -m pytest -q -p no:cacheprovider
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
