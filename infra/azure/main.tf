@@ -14,6 +14,12 @@ resource "azurerm_container_app_environment" "demo" {
   location            = azurerm_resource_group.demo.location
   resource_group_name = azurerm_resource_group.demo.name
   tags                = azurerm_resource_group.demo.tags
+
+  lifecycle {
+    # Azure adds a free "Consumption" workload profile on creation; without this every
+    # later apply would try to remove it.
+    ignore_changes = [workload_profile]
+  }
 }
 
 resource "azurerm_container_app" "demo" {
@@ -84,6 +90,10 @@ resource "azurerm_container_app" "demo" {
         path      = "/health"
       }
     }
+  }
+
+  lifecycle {
+    ignore_changes = [workload_profile_name] # the profile Azure added, see the environment
   }
 }
 
