@@ -1,5 +1,7 @@
 # HybridRAG public demo on Azure (Container Apps, Terraform)
 
+Live: https://hybridrag-demo.purplefield-46118f34.germanywestcentral.azurecontainerapps.io
+
 One Azure Container App runs the demo image (`Dockerfile.demo`): the API, its own Postgres
 and the eight sample documents in one container, with `DEMO=true` (see `app/demo.py`).
 Uploads are off, visitors pick one of three demo users, and a daily cap protects the LLM quota.
@@ -45,7 +47,8 @@ terraform -chdir=infra/azure destroy
 ## Limits
 
 - The first request after a quiet spell wakes the app: starting Postgres, loading two models
-  and indexing the documents takes a while (not measured on Azure yet).
+  and indexing the documents took 26 seconds in one measurement. After that, pages load at once
+  and an answer takes about 2 seconds.
 - The demo sign-in is a picker: anyone can choose any user. It shows the row-level security,
   not real authentication (that is `AUTH=supabase`).
 - The daily cap and the per-visitor limit live in the process: a restart resets them, and the
