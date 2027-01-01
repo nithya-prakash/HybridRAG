@@ -53,11 +53,12 @@ class DailyCap:
         if self.today() != self.day:
             self.day, self.used = self.today(), 0
 
-    def take(self) -> bool:
+    def take(self, cost: int = 1) -> bool:
+        """cost: how many LLM calls the question may need at most."""
         self._roll()
-        if self.used >= self.limit:
+        if self.used + cost > self.limit:
             return False
-        self.used += 1
+        self.used += cost
         return True
 
     def left(self) -> int:

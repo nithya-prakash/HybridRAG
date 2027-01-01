@@ -137,7 +137,7 @@ def json_logs():
     structlog.reset_defaults()
 
 
-async def fake_answer_stream(db, question):
+async def fake_answer_stream(db, question, history=None, agent=False):
     yield Answer("Laptops are encrypted.", declined=False)
 
 

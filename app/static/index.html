@@ -45,12 +45,14 @@
   .source { margin-top: 8px; color: var(--muted); font-size: 13px; }
   .chip { display: inline-block; margin-right: 6px; padding: 0 7px; border: 1px solid #3a4560; border-radius: 6px;
           color: var(--ink); font-size: 12px; }
-  form { display: flex; gap: 10px; padding: 14px 0 22px; border-top: 1px solid var(--line); }
-  input[type=text] { flex: 1; padding: 9px 12px; border: 1px solid #283044; border-radius: 8px; background: var(--panel);
+  form { display: flex; flex-wrap: wrap; gap: 10px; padding: 14px 0 22px; border-top: 1px solid var(--line); }
+  input[type=text] { flex: 1 1 280px; padding: 9px 12px; border: 1px solid #283044; border-radius: 8px; background: var(--panel);
                      color: var(--ink); font: inherit; }
   form button { font: inherit; font-weight: 600; padding: 9px 20px; border: 0; border-radius: 8px; background: #f3f4f6;
                 color: #0b1020; cursor: pointer; }
   form button:disabled { opacity: .5; }
+  form label { display: flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; }
+  form button.plain { white-space: nowrap; background: none; color: var(--muted); border: 1px solid #283044; font-weight: 400; }
   header label { color: var(--muted); }
   header select { margin-left: 8px; padding: 4px 8px; border: 1px solid #283044; border-radius: 6px;
                   background: var(--panel); color: var(--ink); font: inherit; }
@@ -73,13 +75,16 @@
     <div id="thread"></div>
     <form id="ask">
       <input type="text" id="question" placeholder="Ask a question about your documents…" required>
+      <label title="The model plans several searches, for questions about more than one topic"><input type="checkbox" id="agent"> Multi-step search</label>
       <button>Send</button>
+      <button type="button" class="plain" id="new-chat" title="Forget this conversation">New chat</button>
     </form>
   </section>
 </main>
 <script>
 const $ = (selector) => document.querySelector(selector);
 let demoUser = null;  // set only in the public demo (DEMO=true): sent as X-Demo-User
+let history = [];  // this conversation's earlier turns, sent with each question for follow-ups
 const withUser = (headers = {}) => (demoUser ? { ...headers, "X-Demo-User": demoUser } : headers);
 
 function el(tag, className, text) {
@@ -154,6 +159,8 @@ function finish(answer, text, result) {
     return;
   }
   text.replaceChildren(...withMarkers(text.textContent));
+  if (result.standalone_question) answer.append(el("div", "source", `Understood as: ${result.standalone_question}`));
+  if (result.searches.length) answer.append(el("div", "source", `Searched: ${result.searches.join(" · ")}`));
   for (const c of result.citations) {
     const row = el("div", "source");
     const page = c.page_number != null ? ` p.${c.page_number}` : "";
@@ -161,6 +168,12 @@ function finish(answer, text, result) {
     answer.append(row);
   }
 }
+
+function newChat() {
+  history = [];
+  $("#thread").replaceChildren();
+}
+$("#new-chat").addEventListener("click", newChat);
 
 $("#ask").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -175,7 +188,8 @@ $("#ask").addEventListener("submit", async (event) => {
   $("#ask button").disabled = true;
   try {
     const response = await fetch("/ask", { method: "POST", headers: withUser({ "content-type": "application/json" }),
-                                           body: JSON.stringify({ question }) });
+                                           body: JSON.stringify({ question, history: history.slice(-3),
+                                                                  agent: $("#agent").checked }) });
     if (!response.ok) {  // rate limit, daily cap or other refusal: show its reason
       text.textContent = (await response.json()).detail;
       return;
@@ -191,7 +205,10 @@ $("#ask").addEventListener("submit", async (event) => {
         const message = JSON.parse(buffer.slice(6, end));
         buffer = buffer.slice(end + 2);
         if (message.type === "token") text.textContent += message.text;
-        else if (message.type === "done") finish(answer, text, message);
+        else if (message.type === "done") {
+          finish(answer, text, message);
+          history.push({ question, answer: message.text });
+        }
         else text.textContent = message.message;
         thread.scrollTop = thread.scrollHeight;
       }
@@ -205,7 +222,7 @@ $("#ask").addEventListener("submit", async (event) => {
 async function showQuestionsLeft(left) {
   if (left == null) left = (await (await fetch("/demo")).json()).questions_left_today;
   $("#chat .lead").textContent = "Answers come only from the documents this user may see, with citations. "
-    + `Questions left today for all visitors: ${left}.`;
+    + `Model calls left today for all visitors: ${left} (a question uses 1, a follow-up 2, a multi-step search up to 5).`;
 }
 
 // The public demo: no uploads, and a picker for one of three demo users.
@@ -224,7 +241,7 @@ async function setupDemo() {
     picker.append(option);
   }
   picker.value = demoUser;
-  picker.onchange = () => { demoUser = picker.value; loadDocuments(); };
+  picker.onchange = () => { demoUser = picker.value; newChat(); loadDocuments(); };
   const label = el("label", null, "Demo user");
   label.title = "A demo sign-in: anyone can pick any user. Real deployments use Supabase sign-in.";
   label.append(picker);

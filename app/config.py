@@ -79,6 +79,16 @@ class Settings(BaseSettings):
     entropy_samples: int = 0
     entropy_temperature: float = 1.0
     nli_model: str = "cross-encoder/nli-deberta-v3-xsmall"
+    # Follow-up questions (app/followup.py): with the last turns the client sends, a follow-up
+    # such as "and for part-timers?" is rewritten into a standalone question. One LLM call.
+    history_turns: int = 3
+    # Agent mode (app/agent.py): the LLM plans the searches with a search tool; the normal
+    # answer step then writes the answer from every passage found. Each round is one call.
+    agent_max_rounds: int = 3
+    agent_max_searches: int = 4
+    agent_hits_per_search: int = 3
+    agent_max_passages: int = 8
+    agent_max_tokens: int = 1024
 
     # Tracing to Arize Phoenix (`uv sync --extra tracing`, `docker compose --profile phoenix
     # up -d`). Traces hold questions, answers and chunk text from every department, so

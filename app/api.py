@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import demo, logs, search, tracing
+from app import demo, followup, logs, search, tracing
 from app.answer import Answer, answer_stream
 from app.auth import Caller, current_caller
 from app.config import get_settings
@@ -40,8 +40,16 @@ app.middleware("http")(logs.log_requests)
 PAGE = Path(__file__).parent / "static" / "index.html"
 
 
+class Turn(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    answer: str = Field(max_length=4000)
+
+
 class Question(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
+    # Earlier turns of this conversation, oldest first; the API keeps no state.
+    history: list[Turn] = Field(default_factory=list, max_length=10)
+    agent: bool = False  # let the LLM plan several searches (app/agent.py)
 
 
 @app.get("/", include_in_schema=False)
@@ -177,14 +185,17 @@ async def ask(body: Question, caller: Caller = Depends(rate_limited)):
     """Server-sent events: one `token` event per piece of text, then a `done` event
     with the citations, or an `error` event if the LLM can't be reached. The session
     is opened inside the stream because the response outlives the request handler."""
-    if get_settings().demo and not daily_cap().take():
+    settings = get_settings()
+    calls = 1 + bool(body.history) + (settings.agent_max_rounds if body.agent else 0)
+    if settings.demo and not daily_cap().take(calls):
         logs.log.warning("demo_daily_cap_reached")
         raise HTTPException(429, "The demo's questions for today are used up. Try again tomorrow.")
 
     async def events():
         async with SessionLocal(caller) as db:
             try:
-                async for item in answer_stream(db, body.question):
+                history = [followup.Turn(t.question, t.answer) for t in body.history]
+                async for item in answer_stream(db, body.question, history, body.agent):
                     if isinstance(item, Answer):
                         payload = {"type": "done", **asdict(item)}
                     else:

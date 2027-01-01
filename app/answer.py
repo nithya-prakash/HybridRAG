@@ -17,7 +17,8 @@ from tenacity import (
     wait_random_exponential,
 )
 
-from app import guardrails, tracing, uncertainty
+from app import followup, guardrails, tracing, uncertainty
+from app.agent import merge, research
 from app.config import get_settings
 from app.search import SearchHit, hybrid_search
 
@@ -83,6 +84,8 @@ class Answer:
     guardrails: list[str] = field(default_factory=list)  # what the guardrails changed, if anything
     rewritten_query: str | None = None  # set when corrective search searched again
     entropy: float | None = None  # semantic entropy of the samples, when that check is on
+    standalone_question: str | None = None  # a follow-up as it was rewritten and searched
+    searches: list[str] = field(default_factory=list)  # the agent's queries, in agent mode
 
 
 @lru_cache
@@ -143,6 +146,10 @@ def should_decline(hits: list[SearchHit]) -> bool:
     return not hits or hits[0].score < get_settings().min_rerank_score
 
 
+def best_first(hits: list[SearchHit]) -> list[SearchHit]:
+    return sorted(hits, key=lambda hit: hit.score, reverse=True)
+
+
 def format_context(hits: list[SearchHit]) -> str:
     excerpts = []
     for i, hit in enumerate(hits, start=1):
@@ -184,6 +191,18 @@ async def complete(messages: list[dict], temperature: float | None = None) -> st
     return response.choices[0].message.content or ""
 
 
+async def complete_with_tools(messages: list[dict], tools: list[dict]):
+    """One planning step of agent mode: the assistant message, with its tool calls."""
+    settings = get_settings()
+    response = await create_completion(
+        model=settings.llm_model,
+        messages=messages,
+        tools=tools,
+        max_tokens=settings.agent_max_tokens,
+    )
+    return response.choices[0].message
+
+
 async def stream_tokens(messages: list[dict]) -> AsyncIterator[str]:
     settings = get_settings()
     stream = await create_completion(  # retried only until the stream opens
@@ -197,8 +216,15 @@ async def stream_tokens(messages: list[dict]) -> AsyncIterator[str]:
             yield chunk.choices[0].delta.content
 
 
-async def answer_stream(db: AsyncSession, question: str) -> AsyncIterator[str | Answer]:
-    """Yields text pieces as the model writes them, then the finished Answer."""
+async def answer_stream(
+    db: AsyncSession,
+    question: str,
+    history: list[followup.Turn] | None = None,
+    agent: bool = False,
+) -> AsyncIterator[str | Answer]:
+    """Yields text pieces as the model writes them, then the finished Answer. With a
+    history, a follow-up is first rewritten into a standalone question; in agent mode the
+    LLM plans the searches (app/agent.py) instead of one search of the question."""
     with tracing.span("answer", "CHAIN", {tracing.INPUT_VALUE: question}) as span:
         settings = get_settings()
         guarded = settings.guardrails
@@ -211,12 +237,22 @@ async def answer_stream(db: AsyncSession, question: str) -> AsyncIterator[str | 
             actions.extend(["injection_removed"] * screened.dropped)
             return screened.kept
 
-        hits = screen(await hybrid_search(db, question))
-        if should_decline(hits) and settings.corrective_search:
-            hits, rewritten = await uncertainty.corrective_search(db, question, hits, complete)
-            hits = screen(hits)
-            tracing.set_attributes(span, {"hybridrag.rewritten_query": rewritten})
-        if should_decline(hits):
+        asked = await followup.standalone_question(question, history or [], complete)
+        standalone = asked if asked != question else None
+        if standalone:
+            tracing.set_attributes(span, {"hybridrag.standalone_question": standalone})
+        searches: list[str] = []
+        if agent:
+            found = await research(db, asked, complete_with_tools, screen)
+            searches = [search.query for search in found]
+            hits = merge(found, settings.agent_max_passages)
+        else:
+            hits = screen(await hybrid_search(db, asked))
+            if should_decline(hits) and settings.corrective_search:
+                hits, rewritten = await uncertainty.corrective_search(db, asked, hits, complete)
+                hits = screen(hits)
+                tracing.set_attributes(span, {"hybridrag.rewritten_query": rewritten})
+        if should_decline(best_first(hits)):
             tracing.set_attributes(
                 span,
                 {
@@ -227,14 +263,21 @@ async def answer_stream(db: AsyncSession, question: str) -> AsyncIterator[str | 
                 },
             )
             yield DECLINE_MESSAGE
-            yield Answer(DECLINE_MESSAGE, True, guardrails=actions, rewritten_query=rewritten)
+            yield Answer(
+                DECLINE_MESSAGE,
+                True,
+                guardrails=actions,
+                rewritten_query=rewritten,
+                standalone_question=standalone,
+                searches=searches,
+            )
             return
-        messages = guarded_messages(question, hits) if guarded else build_messages(question, hits)
+        messages = guarded_messages(asked, hits) if guarded else build_messages(asked, hits)
         entropy = None
         if settings.entropy_samples > 1:
             # The answer can only be shown once the samples are in, so it is not streamed.
             text, check = await uncertainty.sampled_answer(
-                question, messages, complete, settings.entropy_samples, DECLINE_MESSAGE
+                asked, messages, complete, settings.entropy_samples, DECLINE_MESSAGE
             )
             entropy = check.entropy
             tracing.set_attributes(span, {"hybridrag.semantic_entropy": entropy})
@@ -266,4 +309,4 @@ async def answer_stream(db: AsyncSession, question: str) -> AsyncIterator[str | 
                 "hybridrag.guardrails": ",".join(actions),
             },
         )
-        yield Answer(text, declined, citations, actions, rewritten, entropy)
+        yield Answer(text, declined, citations, actions, rewritten, entropy, standalone, searches)
