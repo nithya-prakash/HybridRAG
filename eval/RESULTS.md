@@ -281,6 +281,36 @@ changed on 1 (+0.036, 95% bootstrap interval 0.000 to 0.107) and correctness on 
 -0.018 to 0.196). So there is no sign that the guardrails hurt answers; the small gains are
 within the run-to-run noise of a model that also grades itself.
 
+## Follow-up questions and agent mode
+
+`python -m eval.agent_eval followup` and `... multi`, on the 8 sample documents as a user who may
+see them all. An answer counts as right when it contains an accepted spelling of every fact the
+question asks for ([follow_up_eval.json](datasets/follow_up_eval.json),
+[multi_part_eval.json](datasets/multi_part_eval.json)); there is no LLM judge. Both sets are mine.
+They run on other Groq models than the live demo's `gpt-oss-120b`, because the free tier allows
+100 requests a day per model.
+
+**Follow-ups, 15 two-turn conversations, `openai/gpt-oss-20b`.** The first turn is a question with
+a short reference answer; the follow-up only makes sense with it ("And for a Sev2?"). Asked alone,
+7 of 15 follow-ups were answered right (95% interval 25–70%) and 7 were declined by the guard.
+Rewritten from the conversation first, 13 of 15 (62–96%), 1 declined. Paired: 7 right only with the
+rewrite, 1 only without (exact test p = 0.07), so 15 conversations are too few to be sure. Of the
+two misses, one is right but says "four business hours", which is not among the accepted
+spellings (kept as scored); in the other the rewrite came back unchanged, so the bare follow-up
+was searched and declined. The document with the answer was among the 5 passages both ways, for
+all 15: the bare follow-up shares too few words with it, so the best passage scored below the
+guard. Cost: 1.93 LLM calls per follow-up against 0.53 (declined questions make none).
+
+**Agent mode: not measured yet.** The first runs of both parts ran at the same time and shared one
+database: I set `DATABASE_URL` for each, but the evaluation always uses `EVAL_DATABASE_URL`
+(default `rag_eval`). Each seeded the 8 documents, so every passage was there twice, and 8 of 15 answers cited two identical passages for one fact. Both
+results were thrown away and the script now stops if the database holds more documents than it
+seeded. The follow-up numbers above are from a run on its own, with no repeated passages. The
+agent part needs about 85 requests and is re-run when the free tier allows. In live checks before
+that (one question each), `gpt-oss-120b` and `qwen3.8-27b` split a two-document question into two
+searches, cited both documents and got every fact; `gpt-oss-120b` ran its searches in two rounds
+(4 calls), Qwen in one (3 calls).
+
 ## Tried and not kept (in the git history before 2026-12-07)
 
 - **Fine-tuning the reranker** on hard negatives mined from this corpus: on the 116 questions

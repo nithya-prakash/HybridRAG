@@ -1,0 +1,354 @@
+{
+ "note": "Each question needs facts from two documents. Facts are lists of accepted spellings; an answer counts as right when it contains one spelling of every fact. Written by the author.",
+ "questions": [
+  {
+   "id": "m01",
+   "question": "How many days of PTO does a full-time employee accrue per year, and what does an engineer get for each on-call week?",
+   "documents": [
+    "employee_handbook.md",
+    "engineering_practices.md"
+   ],
+   "facts": [
+    [
+     "15 days"
+    ],
+    [
+     "additional day",
+     "extra day",
+     "one day",
+     "1 day"
+    ]
+   ]
+  },
+  {
+   "id": "m02",
+   "question": "What is the minimum password length for employee accounts, and which single sign-on protocols can Enterprise admins configure?",
+   "documents": [
+    "security_policy.md",
+    "enterprise_console_faq.md"
+   ],
+   "facts": [
+    [
+     "14"
+    ],
+    [
+     "saml"
+    ],
+    [
+     "oidc"
+    ]
+   ]
+  },
+  {
+   "id": "m03",
+   "question": "How long does the incident runbook allow for a Sev1 postmortem, and how long do the engineering practices allow?",
+   "documents": [
+    "incident_response_runbook.md",
+    "engineering_practices.md"
+   ],
+   "facts": [
+    [
+     "3 business days",
+     "three business days"
+    ],
+    [
+     "5 business days",
+     "five business days"
+    ]
+   ]
+  },
+  {
+   "id": "m04",
+   "question": "How quickly must a suspected security incident be reported, and how quickly must an Incident Commander be assigned for a Sev1?",
+   "documents": [
+    "security_policy.md",
+    "incident_response_runbook.md"
+   ],
+   "facts": [
+    [
+     "1 hour",
+     "one hour"
+    ],
+    [
+     "10 minutes"
+    ]
+   ]
+  },
+  {
+   "id": "m05",
+   "question": "What is the referral bonus for most roles, and what is the daily meal cap when traveling for business?",
+   "documents": [
+    "compensation_and_benefits.md",
+    "employee_handbook.md"
+   ],
+   "facts": [
+    [
+     "3,000",
+     "3000"
+    ],
+    [
+     "75"
+    ]
+   ]
+  },
+  {
+   "id": "m06",
+   "question": "How long are audit logs kept on the Enterprise plan, and how long are office badge access logs kept?",
+   "documents": [
+    "enterprise_console_faq.md",
+    "security_policy.md"
+   ],
+   "facts": [
+    [
+     "180"
+    ],
+    [
+     "1 year",
+     "one year"
+    ]
+   ]
+  },
+  {
+   "id": "m07",
+   "question": "What first response time do Enterprise customers get for urgent support issues, and what monthly uptime does the Enterprise plan guarantee?",
+   "documents": [
+    "customer_success_playbook.md",
+    "enterprise_console_faq.md"
+   ],
+   "facts": [
+    [
+     "1 hour",
+     "one hour"
+    ],
+    [
+     "99.9"
+    ]
+   ]
+  },
+  {
+   "id": "m08",
+   "question": "How many team members does the Professional plan support, and how long are audit logs kept on the Professional plan?",
+   "documents": [
+    "product_faq.pdf",
+    "enterprise_console_faq.md"
+   ],
+   "facts": [
+    [
+     "25"
+    ],
+    [
+     "30 days"
+    ]
+   ]
+  },
+  {
+   "id": "m09",
+   "question": "How often are encryption keys rotated, and how often must each service team run a chaos test?",
+   "documents": [
+    "security_policy.md",
+    "incident_response_runbook.md"
+   ],
+   "facts": [
+    [
+     "90 days"
+    ],
+    [
+     "quarter"
+    ]
+   ]
+  },
+  {
+   "id": "m10",
+   "question": "How much does the company match in 401(k) contributions, and how long is the probationary period before PTO starts accruing?",
+   "documents": [
+    "compensation_and_benefits.md",
+    "employee_handbook.md"
+   ],
+   "facts": [
+    [
+     "4%",
+     "4 percent"
+    ],
+    [
+     "90"
+    ]
+   ]
+  },
+  {
+   "id": "m11",
+   "question": "What is the annual professional development budget, and how many administrators per year can an Enterprise customer enroll in the free certification program?",
+   "documents": [
+    "compensation_and_benefits.md",
+    "customer_success_playbook.md"
+   ],
+   "facts": [
+    [
+     "1,500",
+     "1500"
+    ],
+    [
+     "5 administrators",
+     "five administrators",
+     "up to 5",
+     "up to five"
+    ]
+   ]
+  },
+  {
+   "id": "m12",
+   "question": "How quickly must the on-call engineer acknowledge a page during business hours, and after how many minutes does an unacknowledged page go to the secondary on-call?",
+   "documents": [
+    "engineering_practices.md",
+    "incident_response_runbook.md"
+   ],
+   "facts": [
+    [
+     "15 minutes"
+    ],
+    [
+     "10 minutes"
+    ]
+   ]
+  },
+  {
+   "id": "m13",
+   "question": "How long is data kept in backups after an account is deleted, and how long does changing the data residency region take?",
+   "documents": [
+    "product_faq.pdf",
+    "enterprise_console_faq.md"
+   ],
+   "facts": [
+    [
+     "30 days"
+    ],
+    [
+     "2 to 4 weeks",
+     "2-4 weeks",
+     "two to four weeks"
+    ]
+   ]
+  },
+  {
+   "id": "m14",
+   "question": "How much notice is needed to stop an annual contract from renewing, and after how many years does an employee become eligible for a sabbatical?",
+   "documents": [
+    "customer_success_playbook.md",
+    "compensation_and_benefits.md"
+   ],
+   "facts": [
+    [
+     "30 days"
+    ],
+    [
+     "5 years",
+     "five years"
+    ]
+   ]
+  },
+  {
+   "id": "m15",
+   "question": "What is the API rate limit on the Professional plan, and how many marketplace integrations can a workspace enable?",
+   "documents": [
+    "product_faq.pdf",
+    "enterprise_console_faq.md"
+   ],
+   "facts": [
+    [
+     "600"
+    ],
+    [
+     "no limit",
+     "unlimited",
+     "not limited"
+    ]
+   ]
+  },
+  {
+   "id": "m16",
+   "question": "How long does a guided data migration take once the customer's export is complete, and over how many days are failed payments retried?",
+   "documents": [
+    "customer_success_playbook.md",
+    "product_faq.pdf"
+   ],
+   "facts": [
+    [
+     "10 business days",
+     "ten business days"
+    ],
+    [
+     "7 days",
+     "seven days"
+    ]
+   ]
+  },
+  {
+   "id": "m17",
+   "question": "What minimum TLS version is required for data in transit, and how many approvals does a pull request that touches billing code need?",
+   "documents": [
+    "security_policy.md",
+    "engineering_practices.md"
+   ],
+   "facts": [
+    [
+     "1.2"
+    ],
+    [
+     "two approvals",
+     "2 approvals"
+    ]
+   ]
+  },
+  {
+   "id": "m18",
+   "question": "How long does a new owner have to accept an account ownership transfer, and what is the default session timeout for new Enterprise workspaces?",
+   "documents": [
+    "product_faq.pdf",
+    "enterprise_console_faq.md"
+   ],
+   "facts": [
+    [
+     "7 days",
+     "seven days"
+    ],
+    [
+     "8 hours",
+     "eight hours"
+    ]
+   ]
+  },
+  {
+   "id": "m19",
+   "question": "When an employee leaves, how quickly is their system access revoked, and when is the second half of a referral bonus paid?",
+   "documents": [
+    "security_policy.md",
+    "compensation_and_benefits.md"
+   ],
+   "facts": [
+    [
+     "4 hours",
+     "four hours"
+    ],
+    [
+     "6 months",
+     "six months"
+    ]
+   ]
+  },
+  {
+   "id": "m20",
+   "question": "How often must status page updates be posted during a Sev1, and below what health score is a customer account flagged as at-risk?",
+   "documents": [
+    "incident_response_runbook.md",
+    "customer_success_playbook.md"
+   ],
+   "facts": [
+    [
+     "30 minutes"
+    ],
+    [
+     "40"
+    ]
+   ]
+  }
+ ]
+}

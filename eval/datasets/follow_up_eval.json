@@ -1,0 +1,223 @@
+{
+ "note": "Two-turn conversations: a first question with a short reference answer, then a follow-up that only makes sense with it. Written by the author.",
+ "conversations": [
+  {
+   "id": "f01",
+   "first": {
+    "question": "How many days of PTO do full-time employees accrue per year?",
+    "answer": "Full-time employees accrue 15 days of PTO per calendar year."
+   },
+   "follow_up": "How much of it carries over to next year?",
+   "document": "employee_handbook.md",
+   "facts": [
+    [
+     "5 days",
+     "five days"
+    ]
+   ]
+  },
+  {
+   "id": "f02",
+   "first": {
+    "question": "What is the minimum password length for employee accounts?",
+    "answer": "Employee account passwords must be at least 14 characters."
+   },
+   "follow_up": "And how often do they expire?",
+   "document": "security_policy.md",
+   "facts": [
+    [
+     "180 days"
+    ]
+   ]
+  },
+  {
+   "id": "f03",
+   "first": {
+    "question": "How long are audit logs retained on the Enterprise plan?",
+    "answer": "Audit logs are retained for 180 days on the Enterprise plan."
+   },
+   "follow_up": "What about on Professional?",
+   "document": "enterprise_console_faq.md",
+   "facts": [
+    [
+     "30 days"
+    ]
+   ]
+  },
+  {
+   "id": "f04",
+   "first": {
+    "question": "What uptime does the Enterprise plan guarantee?",
+    "answer": "The Enterprise plan has a 99.9% monthly uptime SLA."
+   },
+   "follow_up": "What do customers get if it's missed?",
+   "document": "enterprise_console_faq.md",
+   "facts": [
+    [
+     "10%"
+    ]
+   ]
+  },
+  {
+   "id": "f05",
+   "first": {
+    "question": "How many team members can the Starter plan have?",
+    "answer": "The Starter plan supports up to 5 team members."
+   },
+   "follow_up": "And the Enterprise plan?",
+   "document": "product_faq.pdf",
+   "facts": [
+    [
+     "no fixed",
+     "per active seat"
+    ]
+   ]
+  },
+  {
+   "id": "f06",
+   "first": {
+    "question": "How do new-hire equity grants vest?",
+    "answer": "They vest over 4 years with a 1-year cliff."
+   },
+   "follow_up": "Is that the same for refresh grants?",
+   "document": "compensation_and_benefits.md",
+   "facts": [
+    [
+     "no cliff"
+    ]
+   ]
+  },
+  {
+   "id": "f07",
+   "first": {
+    "question": "What is the referral bonus for most roles?",
+    "answer": "The referral bonus is $3,000 for most roles."
+   },
+   "follow_up": "When is it paid out?",
+   "document": "compensation_and_benefits.md",
+   "facts": [
+    [
+     "30 days"
+    ],
+    [
+     "6 months",
+     "six months"
+    ]
+   ]
+  },
+  {
+   "id": "f08",
+   "first": {
+    "question": "How fast must an Incident Commander be assigned for a Sev1?",
+    "answer": "Within 10 minutes of the Sev1 being declared."
+   },
+   "follow_up": "And for a Sev2?",
+   "document": "incident_response_runbook.md",
+   "facts": [
+    [
+     "20 minutes"
+    ]
+   ]
+  },
+  {
+   "id": "f09",
+   "first": {
+    "question": "What is the first response time for urgent Enterprise support issues?",
+    "answer": "Enterprise customers get a first response within 1 hour for urgent issues, 24/7."
+   },
+   "follow_up": "How about Professional customers?",
+   "document": "customer_success_playbook.md",
+   "facts": [
+    [
+     "4 business hours"
+    ]
+   ]
+  },
+  {
+   "id": "f10",
+   "first": {
+    "question": "How many approvals does a normal pull request need?",
+    "answer": "At least one approval from a code owner."
+   },
+   "follow_up": "What if it touches billing code?",
+   "document": "engineering_practices.md",
+   "facts": [
+    [
+     "two approvals",
+     "2 approvals"
+    ]
+   ]
+  },
+  {
+   "id": "f11",
+   "first": {
+    "question": "What is the API rate limit on the Starter plan?",
+    "answer": "The Starter plan is limited to 60 API requests per minute."
+   },
+   "follow_up": "What happens if I go over it?",
+   "document": "product_faq.pdf",
+   "facts": [
+    [
+     "429"
+    ]
+   ]
+  },
+  {
+   "id": "f12",
+   "first": {
+    "question": "What is the annual professional development budget?",
+    "answer": "Each employee has $1,500 per year."
+   },
+   "follow_up": "Above what amount does an expense from it need manager approval?",
+   "document": "compensation_and_benefits.md",
+   "facts": [
+    [
+     "500"
+    ]
+   ]
+  },
+  {
+   "id": "f13",
+   "first": {
+    "question": "How often are encryption keys rotated?",
+    "answer": "Encryption keys are rotated every 90 days."
+   },
+   "follow_up": "Where are they managed?",
+   "document": "security_policy.md",
+   "facts": [
+    [
+     "key management service"
+    ]
+   ]
+  },
+  {
+   "id": "f14",
+   "first": {
+    "question": "How long is the paid sabbatical?",
+    "answer": "The sabbatical is 4 weeks and paid."
+   },
+   "follow_up": "After how many years do I become eligible?",
+   "document": "compensation_and_benefits.md",
+   "facts": [
+    [
+     "5 years",
+     "five years"
+    ]
+   ]
+  },
+  {
+   "id": "f15",
+   "first": {
+    "question": "How long does a guided data migration take?",
+    "answer": "Within 10 business days of the customer providing a complete data export."
+   },
+   "follow_up": "Is it free on the Professional plan?",
+   "document": "customer_success_playbook.md",
+   "facts": [
+    [
+     "one-time fee"
+    ]
+   ]
+  }
+ ]
+}
