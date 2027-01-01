@@ -27,3 +27,6 @@ infra/azure/*.tfvars
 
 # FAISS and Chroma files (VECTOR_STORE_PATH)
 data/vectors/
+
+# BEIR datasets, downloaded by eval/beir_eval.py
+eval/datasets/beir/

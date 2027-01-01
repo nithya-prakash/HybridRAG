@@ -45,6 +45,43 @@ between runs: chunk ids are random, and the id breaks ties between chunks with t
 `ts_rank_cd` score. Over two runs, keyword Recall@1 was 0.818 and 0.788 (MRR 0.909 and 0.892)
 and RRF Recall@1 0.894 and 0.904. The earlier version's 0.798 and 0.904 are in the same range.
 
+## Public benchmark: BEIR SciFact
+
+`python -m eval.beir_eval`, once with Postgres full-text and once with `KEYWORD_SEARCH=elasticsearch`.
+SciFact from the BEIR benchmark: 5,183 paper abstracts (5,930 chunks after the app's chunking) and
+the 300 test claims, whose relevant abstracts were judged by experts. Neither the questions nor the
+labels are mine. Every abstract goes through the app's own chunking and indexing, and a document
+ranks where its best chunk ranks. nDCG@10 with 95% bootstrap intervals; no LLM is called.
+
+| | Postgres full-text | Elasticsearch BM25 | Published |
+|---|---|---|---|
+| Dense (`bge-small-en-v1.5`) | 0.715 (0.672–0.757) | 0.715 | 0.713, model card (MTEB) |
+| Keyword alone | 0.356 (0.311–0.401) | 0.686 (0.643–0.729) | BM25 0.665, BEIR paper |
+| Hybrid RRF, no rerank | 0.593 (0.546–0.640) | **0.732** (0.691–0.772) | |
+| Hybrid + rerank, as in the app (20 + 20 candidates) | 0.696 (0.653–0.739) | 0.692 (0.648–0.735) | BM25 top 100 + the same `MiniLM-L-6` reranker 0.688, BEIR paper |
+| Rerank 100 + 100 candidates | 0.684 (0.639–0.728) | not run | |
+
+- **The setup matches published numbers:** dense 0.715 against the model card's 0.713, and
+  Elasticsearch BM25 0.686 against BEIR's 0.665 (here each abstract is title plus text, split
+  into chunks where long).
+- **Postgres full-text is much weaker than BM25 here** (0.36 against 0.69): `ts_rank_cd` over OR'ed
+  stemmed words ranks long scientific abstracts poorly, and it pulls the hybrid without reranking
+  below dense alone.
+- **The reranker is the limit on this data.** It lifts the Postgres hybrid from 0.593 to 0.696, but
+  it lowers the Elasticsearch hybrid from 0.732 to 0.692 (paired difference -0.040, 95% interval -0.069 to -0.011, p = 0.008). `ms-marco-MiniLM-L-6-v2` was
+  trained on web search queries; the BEIR paper saw the same, BM25 0.665 to only 0.688 with it. On
+  the own sets (company documents and Wikipedia) it helped a lot (Recall@1 0.65 to 0.82).
+- After reranking, both keyword searches end at the same place (0.696 and 0.692), as on the own sets.
+- The app's pipeline is not better than dense search alone: 0.696 against 0.715 (difference
+  -0.019, 95% interval -0.049 to 0.011, p = 0.2).
+- More candidates do not help: reranking up to 200 chunks instead of up to 40 gave 0.684 (-0.012,
+  p = 0.06) and took 3.7 s per question instead of 1.0 s (median, MacBook CPU).
+- The app's up to 40 candidates held 90.5% of the relevant abstracts with Postgres and 94.0% with
+  Elasticsearch, so most misses are ranking, not recall.
+
+Not shown: answer quality (SciFact has claims to check, not questions for a chatbot) and the decline
+guard, whose threshold was tuned on the own set. Only one public dataset was run.
+
 ## Decline guard
 
 The guard declines when the best reranked passage scores below -0.6. It needs no LLM, so it is
