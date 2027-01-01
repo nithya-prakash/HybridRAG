@@ -301,15 +301,25 @@ was searched and declined. The document with the answer was among the 5 passages
 all 15: the bare follow-up shares too few words with it, so the best passage scored below the
 guard. Cost: 1.93 LLM calls per follow-up against 0.53 (declined questions make none).
 
-**Agent mode: not measured yet.** The first runs of both parts ran at the same time and shared one
-database: I set `DATABASE_URL` for each, but the evaluation always uses `EVAL_DATABASE_URL`
-(default `rag_eval`). Each seeded the 8 documents, so every passage was there twice, and 8 of 15 answers cited two identical passages for one fact. Both
-results were thrown away and the script now stops if the database holds more documents than it
-seeded. The follow-up numbers above are from a run on its own, with no repeated passages. The
-agent part needs about 85 requests and is re-run when the free tier allows. In live checks before
-that (one question each), `gpt-oss-120b` and `qwen3.8-27b` split a two-document question into two
-searches, cited both documents and got every fact; `gpt-oss-120b` ran its searches in two rounds
-(4 calls), Qwen in one (3 calls).
+**Agent mode, 20 questions that each need two documents, local `qwen2.5:7b` through Ollama**
+(8k context; the Groq models' daily requests were used up). One search of the question: 20 of 20
+right (95% interval 84–100%), both documents cited in all 20. Agent mode: 19 of 20 (76–99%), both
+cited in all 20. Paired: 1 right only with one search, 0 only with the agent (exact test p = 1.0),
+so no measurable difference: with 8 short documents, the 5 passages of one search already hold
+both answers. The miss: for the two postmortem deadlines the agent kept 3 passages per search, the
+engineering-practices passage with "5 business days" was not among them, and it said that
+document gives no time. The 7B model planned 2 to 4 different searches and in 13 of 20 questions
+repeated one it had already made. Cost on a MacBook: 3.35 LLM calls and 57 s per question against
+1.0 and 20 s. So on this corpus the agent only adds cost; it is meant for larger collections, where
+one search cannot find both answers, and that is not tested.
+
+A first agent run on Groq `qwen3.8-27b` was thrown away: it ran at the same time as the first
+follow-up run and shared its database (I set `DATABASE_URL` for each, but the evaluation always
+uses `EVAL_DATABASE_URL`, default `rag_eval`), so every passage was indexed twice. The script now
+stops if the database holds more documents than it seeded. In live checks (one question each),
+`gpt-oss-120b` and `qwen3.8-27b` split a two-document question into two searches, cited both
+documents and got every fact; `gpt-oss-120b` ran its searches in two rounds (4 calls), Qwen in one
+(3 calls).
 
 ## Tried and not kept (in the git history before 2026-12-07)
 
