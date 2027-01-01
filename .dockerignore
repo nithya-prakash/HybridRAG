@@ -9,3 +9,6 @@ infra
 automation
 Decision-Support-System-for-Knowledge-Retrieval-RAG-Based-
 mcp
+# The demo image (Dockerfile.demo) needs these two
+!eval/datasets/documents
+!infra/azure/start-demo.sh
