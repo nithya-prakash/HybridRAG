@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import logs, search, tracing
+from app import demo, logs, search, tracing
 from app.answer import Answer, answer_stream
 from app.auth import Caller, current_caller
 from app.config import get_settings
@@ -27,6 +27,9 @@ from app.ratelimit import RateLimiter
 async def lifespan(_: FastAPI):
     tracing.setup()
     await create_tables()
+    if get_settings().demo:
+        indexed = await demo.seed(Path(get_settings().demo_documents))
+        logs.log.info("demo_seeded", documents=indexed)
     yield
     tracing.shutdown()
 
@@ -52,6 +55,29 @@ async def health():
     return {"status": "ok"}
 
 
+@lru_cache
+def daily_cap() -> demo.DailyCap:
+    return demo.DailyCap(get_settings().demo_daily_questions)
+
+
+@app.get("/demo")
+async def demo_info():
+    """Tells the web page whether this is the public demo and which users it offers."""
+    if not get_settings().demo:
+        return {"enabled": False}
+    return {
+        "enabled": True,
+        "users": {key: label for key, (label, _) in demo.USERS.items()},
+        "default_user": demo.DEFAULT_USER,
+        "questions_left_today": daily_cap().left(),
+    }
+
+
+def writable() -> None:
+    if get_settings().demo:
+        raise HTTPException(403, "Uploads and deletes are off in the public demo")
+
+
 def upload_department(caller: Caller, department: str | None) -> str | None:
     """Admins add documents to any department, or for everyone (no department).
     Everyone else adds to their own department only."""
@@ -65,6 +91,7 @@ def upload_department(caller: Caller, department: str | None) -> str | None:
 @app.post("/documents", status_code=201)
 async def upload(
     file: UploadFile,
+    _: None = Depends(writable),
     department: str | None = Query(default=None, min_length=1, max_length=64),
     caller: Caller = Depends(current_caller),
     db: AsyncSession = Depends(get_db),
@@ -113,6 +140,7 @@ async def list_documents(db: AsyncSession = Depends(get_db)):
 @app.delete("/documents/{document_id}", status_code=204)
 async def delete_document(
     document_id: uuid.UUID,
+    _: None = Depends(writable),
     caller: Caller = Depends(current_caller),
     db: AsyncSession = Depends(get_db),
 ):
@@ -149,6 +177,9 @@ async def ask(body: Question, caller: Caller = Depends(rate_limited)):
     """Server-sent events: one `token` event per piece of text, then a `done` event
     with the citations, or an `error` event if the LLM can't be reached. The session
     is opened inside the stream because the response outlives the request handler."""
+    if get_settings().demo and not daily_cap().take():
+        logs.log.warning("demo_daily_cap_reached")
+        raise HTTPException(429, "The demo's questions for today are used up. Try again tomorrow.")
 
     async def events():
         async with SessionLocal(caller) as db:

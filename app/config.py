@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     auth: Literal["none", "supabase"] = "none"
     supabase_url: str = ""
     supabase_jwt_secret: str = ""
+    # Public demo (app/demo.py): read-only, sample documents, pick-a-user sign-in
+    demo: bool = False
+    demo_documents: str = "eval/datasets/documents"
+    demo_daily_questions: int = 60
 
     # Store for the dense search. faiss and chroma run inside the API process and keep
     # their files in vector_store_path (":memory:" keeps nothing); they need

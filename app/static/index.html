@@ -51,6 +51,9 @@
   form button { font: inherit; font-weight: 600; padding: 9px 20px; border: 0; border-radius: 8px; background: #f3f4f6;
                 color: #0b1020; cursor: pointer; }
   form button:disabled { opacity: .5; }
+  header label { color: var(--muted); }
+  header select { margin-left: 8px; padding: 4px 8px; border: 1px solid #283044; border-radius: 6px;
+                  background: var(--panel); color: var(--ink); font: inherit; }
 </style>
 </head>
 <body>
@@ -76,6 +79,8 @@
 </main>
 <script>
 const $ = (selector) => document.querySelector(selector);
+let demoUser = null;  // set only in the public demo (DEMO=true): sent as X-Demo-User
+const withUser = (headers = {}) => (demoUser ? { ...headers, "X-Demo-User": demoUser } : headers);
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -99,9 +104,10 @@ function docRow(name, meta, state) {
 }
 
 async function loadDocuments() {
-  const docs = await (await fetch("/documents")).json();
+  const docs = await (await fetch("/documents", { headers: withUser() })).json();
   $("#documents").replaceChildren(...docs.map((d) => {
     const row = docRow(d.filename, `${d.filename.split(".").pop().toUpperCase()} · ${d.chunks} chunks`, "ready");
+    if (demoUser) return row;  // no deletes in the demo
     const remove = el("button", null, "Delete");
     remove.onclick = async () => { await fetch(`/documents/${d.id}`, { method: "DELETE" }); loadDocuments(); };
     row.append(remove);
@@ -168,8 +174,12 @@ $("#ask").addEventListener("submit", async (event) => {
   $("#question").value = "";
   $("#ask button").disabled = true;
   try {
-    const response = await fetch("/ask", { method: "POST", headers: { "content-type": "application/json" },
+    const response = await fetch("/ask", { method: "POST", headers: withUser({ "content-type": "application/json" }),
                                            body: JSON.stringify({ question }) });
+    if (!response.ok) {  // rate limit, daily cap or other refusal: show its reason
+      text.textContent = (await response.json()).detail;
+      return;
+    }
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer = "";
     for (;;) {
@@ -188,10 +198,40 @@ $("#ask").addEventListener("submit", async (event) => {
     }
   } finally {
     $("#ask button").disabled = false;
+    if (demoUser) showQuestionsLeft();
   }
 });
 
-loadDocuments();
+async function showQuestionsLeft(left) {
+  if (left == null) left = (await (await fetch("/demo")).json()).questions_left_today;
+  $("#chat .lead").textContent = "Answers come only from the documents this user may see, with citations. "
+    + `Questions left today for all visitors: ${left}.`;
+}
+
+// The public demo: no uploads, and a picker for one of three demo users.
+async function setupDemo() {
+  const info = await (await fetch("/demo")).json();
+  if (!info.enabled) return;
+  demoUser = info.default_user;
+  $("#drop").hidden = $("#upload-status").hidden = true;
+  $("#docs .lead").textContent = "Public demo with eight sample documents; uploads are off. Pick a user at the top: "
+    + "HR and Security also see their own department's files, other staff only the shared ones.";
+  showQuestionsLeft(info.questions_left_today);
+  const picker = el("select");
+  for (const [key, label] of Object.entries(info.users)) {
+    const option = el("option", null, label);
+    option.value = key;
+    picker.append(option);
+  }
+  picker.value = demoUser;
+  picker.onchange = () => { demoUser = picker.value; loadDocuments(); };
+  const label = el("label", null, "Demo user");
+  label.title = "A demo sign-in: anyone can pick any user. Real deployments use Supabase sign-in.";
+  label.append(picker);
+  $("header").append(label);
+}
+
+setupDemo().then(loadDocuments);
 </script>
 </body>
 </html>

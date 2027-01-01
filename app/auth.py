@@ -3,7 +3,8 @@
 they are an admin; only a project admin can change app_metadata, users can't. Postgres
 row-level security then decides which documents each caller sees (app/db.py).
 
-AUTH=none (the default) keeps the API open: every caller sees every document."""
+AUTH=none (the default) keeps the API open: every caller sees every document.
+DEMO=true replaces both with the public demo's pick-a-user sign-in (app/demo.py)."""
 
 import asyncio
 from dataclasses import dataclass
@@ -60,7 +61,14 @@ def caller_from_claims(claims: dict) -> Caller:
     )
 
 
-async def current_caller(authorization: str | None = Header(default=None)) -> Caller:
+async def current_caller(
+    authorization: str | None = Header(default=None),
+    x_demo_user: str | None = Header(default=None),
+) -> Caller:
+    if get_settings().demo:
+        from app.demo import caller_for  # app.demo imports Caller from here
+
+        return caller_for(x_demo_user)
     if get_settings().auth == "none":
         return EVERYONE
     scheme, _, token = (authorization or "").partition(" ")
